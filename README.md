@@ -15,7 +15,7 @@ A Swift framework for building VS Code-style dockable panel interfaces in macOS 
 ## Requirements
 
 - macOS 13.0+
-- Swift 5.9+
+- Swift 6.0+ (the package builds in Swift 6 language mode)
 
 ## Installation
 

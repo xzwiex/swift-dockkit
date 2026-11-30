@@ -7,6 +7,8 @@ let package = Package(
         .macOS(.v13)
     ],
     products: [
+        // Link ONE of `DockKit` / `DockKitDynamic`, never both: both wrap the
+        // same target, so linking both duplicates its classes and statics.
         // `DockKit` is automatic, so an app links it statically.
         // `DockKitDynamic` is for hosts that share one copy between an app and
         // its extension bundle (upstream's always-on use).
