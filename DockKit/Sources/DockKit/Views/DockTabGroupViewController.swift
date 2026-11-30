@@ -295,6 +295,23 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
     /// The swipe carousel gesture engine.
     private let carousel = SwipeCarouselGesture()
 
+    /// How the content of inactive tabs is kept. Starts as `DockKit.inactiveTabContent`.
+    public var inactiveTabContent: DockInactiveTabContent = DockKit.inactiveTabContent {
+        didSet {
+            guard inactiveTabContent != oldValue else { return }
+            applyTabVisibility()
+        }
+    }
+
+    /// Whether the carousel is being dragged or springing.
+    var isCarouselMoving: Bool { carousel.isMoving }
+
+    /// True when the tab's wrapper is in the content view and not hidden.
+    func isTabContentShown(_ panelId: UUID) -> Bool {
+        guard let wrapper = tabContentViews[panelId] else { return false }
+        return wrapper.superview === contentView && !wrapper.isHidden
+    }
+
     public init(panel: Panel = Panel(content: .group(PanelGroup(style: .tabs)))) {
         self.panel = panel
         super.init(nibName: nil, bundle: nil)
@@ -511,6 +528,15 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
         carousel.activePosition = { [weak self] in self?.activeIndex ?? 0 }
         carousel.didCommitPosition = { [weak self] newIndex in
             self?.commitActiveIndex(newIndex)
+        }
+        carousel.didBeginGesture = { [weak self] in
+            self?.applyTabVisibility()
+        }
+        carousel.didBeginAnimation = { [weak self] in
+            self?.applyTabVisibility()
+        }
+        carousel.didEndGesture = { [weak self] in
+            self?.applyTabVisibility()
         }
     }
 
@@ -734,6 +760,7 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
             resolvePanel(for: newChild.id)?.panelDidBecomeActive()
         }
         focusPanelContent()
+        applyTabVisibility()
 
         if oldIndex != newIndex {
             delegate?.tabGroupDidChangeActiveTab(self)
@@ -914,6 +941,30 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
         view.needsLayout = true
         view.layoutSubtreeIfNeeded()
         layoutTabContentViews()
+        applyTabVisibility()
+    }
+
+    /// Show every wrapper while the carousel moves; otherwise only the active
+    /// one (per `inactiveTabContent`). Panels' view controllers stay children
+    /// and their views stay in their wrappers in every mode.
+    private func applyTabVisibility() {
+        let activeId = activeChild?.id
+        let showAll = inactiveTabContent == .live || carousel.isMoving
+        for child in childPanels {
+            guard let wrapper = tabContentViews[child.id] else { continue }
+            let visible = showAll || child.id == activeId
+            if inactiveTabContent == .detached {
+                if visible {
+                    if wrapper.superview !== contentView { contentView.addSubview(wrapper) }
+                } else if wrapper.superview != nil {
+                    wrapper.removeFromSuperview()
+                }
+                wrapper.isHidden = false
+            } else {
+                if wrapper.superview !== contentView { contentView.addSubview(wrapper) }
+                wrapper.isHidden = !visible
+            }
+        }
     }
 
     /// Position tab wrapper views inside contentView (frame-based horizontal stack).
@@ -930,6 +981,9 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
 
         // Re-anchor leading constraint if not actively animating
         carousel.updateContentPositionIfNeeded()
+
+        // Re-assert the rule; it follows `carousel.isMoving` only.
+        if !carousel.isMoving { applyTabVisibility() }
     }
 
     // MARK: - Private

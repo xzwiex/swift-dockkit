@@ -21,6 +21,10 @@ public enum DockKit {
     /// If nil and `.custom` mode is selected, falls back to `.tabs` mode.
     public static var customTabRenderer: DockTabRenderer?
 
+    /// How tab groups keep the content of inactive tabs. Each tab group starts
+    /// with this value and can override it with `inactiveTabContent`.
+    public static var inactiveTabContent: DockInactiveTabContent = .hidden
+
     /// Custom stage indicator renderer for stage host window headers
     /// When set, windows with `.custom` display mode will use this renderer for stage indicators.
     /// If nil and `.custom` mode is selected, falls back to `.tabs` mode.
@@ -33,3 +37,14 @@ public enum DockKit {
 }
 
 // StageDisplayMode and TabGroupDisplayMode are replaced by PanelGroupStyle in DockLayout.swift
+
+/// How a tab group keeps the content of its inactive tabs.
+public enum DockInactiveTabContent: Equatable {
+    /// Every tab's wrapper stays visible in the clipped strip (upstream behaviour).
+    case live
+    /// Inactive wrappers are hidden; view controllers stay children of the group.
+    case hidden
+    /// Inactive wrappers are removed from the content view; view controllers
+    /// stay children of the group and views stay in their wrappers.
+    case detached
+}

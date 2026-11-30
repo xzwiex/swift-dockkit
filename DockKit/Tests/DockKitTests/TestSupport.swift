@@ -162,7 +162,7 @@ class DockKitTestCase: XCTestCase {
             XCTAssertEqual(window.windowId, window.rootPanel.id, "window id != root panel id", file: file, line: line)
             for id in window.rootPanel.allContentIds() {
                 if let panel = panels[id] {
-                    XCTAssertTrue(panel.window === window, "\(panel.panelTitle) not shown in its window", file: file, line: line)
+                    XCTAssertTrue(tabGroup(containing: panel)?.view.window === window, "\(panel.panelTitle) not shown in its window", file: file, line: line)
                 }
             }
         }

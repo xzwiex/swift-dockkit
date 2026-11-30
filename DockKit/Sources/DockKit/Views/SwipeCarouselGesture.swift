@@ -38,6 +38,9 @@ public final class SwipeCarouselGesture {
 
     /// Fired when a physical gesture begins.
     public var didBeginGesture: () -> Void = {}
+    /// Fired when `animateToPosition` starts a spring (a click-driven switch),
+    /// before the new position is committed. `didEndGesture` fires when it settles.
+    public var didBeginAnimation: () -> Void = {}
     /// Fired when gesture + spring animation fully complete.
     public var didEndGesture: () -> Void = {}
     /// Fired when the target indicator changes during the gesture.
@@ -63,6 +66,11 @@ public final class SwipeCarouselGesture {
 
     public private(set) var isGestureActive: Bool = false
     public private(set) var isBubblingToParent: Bool = false
+
+    /// True from the moment a motion starts (gesture begin, or a commit that
+    /// will be followed by a spring) until it settles or is stopped.
+    public var isMoving: Bool { isGestureActive || springState != nil || motionPending }
+    private var motionPending = false
 
     private var gestureAmount: CGFloat = 0
     private var gestureVelocity: CGFloat = 0
@@ -97,10 +105,12 @@ public final class SwipeCarouselGesture {
     /// Snap to the given position immediately (no animation). Use when the host
     /// changes active position externally (e.g., user clicks a tab).
     public func setActivePositionImmediate(_ index: Int) {
-        stopSpringAnimation()
+        let wasMoving = isMoving
+        cancelMotion()
         swipeOffset = 0
         didCommitPosition(index)
         applyPosition(offset: 0)
+        if wasMoving { didEndGesture() }
     }
 
     /// Animate to the given position (used for clicked tab selections).
@@ -111,12 +121,14 @@ public final class SwipeCarouselGesture {
             applyPosition(offset: 0)
             return
         }
-        stopSpringAnimation()
+        cancelMotion()
+        motionPending = true
         let width = positionWidth()
         // The content is currently at activePosition's offset. After committing to
         // `index`, we need swipeOffset to carry the visual continuity before the
         // spring-back.
         swipeOffset = CGFloat(index - activePosition()) * width
+        didBeginAnimation()
         didCommitPosition(index)
         startSpring(targetOffset: 0, initialVelocity: 0)
     }
@@ -199,7 +211,8 @@ public final class SwipeCarouselGesture {
     private func beginGesture() {
         isGestureActive = true
         isBubblingToParent = false
-        stopSpringAnimation()
+        cancelMotion()
+        motionPending = true
         didBeginGesture()
         gestureVelocity = 0
         lastScrollTime = CACurrentMediaTime()
@@ -300,6 +313,8 @@ public final class SwipeCarouselGesture {
     }
 
     private func finalizeGesture() {
+        // Stay "moving" through the commit below; it settles in didEndGesture.
+        motionPending = true
         lastIndicatorTarget = -1
         let count = positionCount()
         let active = activePosition()
@@ -356,6 +371,7 @@ public final class SwipeCarouselGesture {
         if abs(swipeOffset) < 1 {
             swipeOffset = 0
             applyPosition(offset: 0)
+            motionPending = false
             didEndGesture()
         } else {
             startSpring(targetOffset: 0, initialVelocity: 0)
@@ -397,8 +413,17 @@ public final class SwipeCarouselGesture {
         displayLink = nil
     }
 
+    /// Stop any spring. If that ends a motion (no new one starts), the host
+    /// hears `didEndGesture` so it can settle.
     public func stopSpringAnimation() {
+        let wasMoving = !isGestureActive && (springState != nil || motionPending)
+        cancelMotion()
+        if wasMoving { didEndGesture() }
+    }
+
+    private func cancelMotion() {
         springState = nil
+        motionPending = false
         stopDisplayLink()
     }
 
@@ -422,6 +447,7 @@ public final class SwipeCarouselGesture {
             swipeOffset = 0
             applyPosition(offset: 0)
             springState = nil
+            motionPending = false
             stopDisplayLink()
             didEndGesture()
         } else {
