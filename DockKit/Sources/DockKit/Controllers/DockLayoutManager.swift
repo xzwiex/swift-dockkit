@@ -109,7 +109,7 @@ import AppKit
         // If no changes, nothing to do
         if diff.isEmpty {
             if verboseLogging {
-                print("[LAYOUT_MANAGER] No changes detected, skipping update")
+                DockLog.verbose(.manager, "[LAYOUT_MANAGER] No changes detected, skipping update")
             }
             return
         }
@@ -117,15 +117,15 @@ import AppKit
         DockDiagnostics.counters.bump("diff")
 
         if verboseLogging {
-            print("[LAYOUT_MANAGER] Applying layout update:")
-            print(diff.debugDescription)
+            DockLog.verbose(.manager, "[LAYOUT_MANAGER] Applying layout update:")
+            DockLog.verbose(.manager, diff.debugDescription)
         }
 
         // Verbose: Log full JSON before/after
         if verboseLogging {
-            print("[LAYOUT_MANAGER] === BEFORE (current layout) ===")
+            DockLog.verbose(.manager, "[LAYOUT_MANAGER] === BEFORE (current layout) ===")
             printLayoutJSON(currentLayout)
-            print("[LAYOUT_MANAGER] === AFTER (target layout) ===")
+            DockLog.verbose(.manager, "[LAYOUT_MANAGER] === AFTER (target layout) ===")
             printLayoutJSON(layout)
         }
 
@@ -157,7 +157,7 @@ import AppKit
         // User-initiated changes (divider drags, tab reorders) are captured via delegate callbacks.
 
         if verboseLogging {
-            print("[LAYOUT_MANAGER] === RESULT (applied layout) ===")
+            DockLog.verbose(.manager, "[LAYOUT_MANAGER] === RESULT (applied layout) ===")
             printLayoutJSON(layout)
         }
 
@@ -193,9 +193,9 @@ import AppKit
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         if let data = try? encoder.encode(layout),
            let json = String(data: data, encoding: .utf8) {
-            print(json)
+            DockLog.verbose(.manager, json)
         } else {
-            print("[LAYOUT_MANAGER] Failed to encode layout as JSON")
+            DockLog.verbose(.manager, "[LAYOUT_MANAGER] Failed to encode layout as JSON")
         }
     }
 

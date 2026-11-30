@@ -78,7 +78,7 @@ public extension DockLayout {
     func movingChild(_ childId: UUID, toGroupId: UUID, at index: Int) -> DockLayout {
         // First find and extract the panel
         guard let childInfo = findChild(childId) else {
-            print("[LAYOUT] Warning: movingChild - panel \(childId.uuidString.prefix(8)) not found in layout")
+            DockLog.debug(.layout, "[LAYOUT] Warning: movingChild - panel \(childId.uuidString.prefix(8)) not found in layout")
             return self
         }
 
@@ -110,7 +110,7 @@ public extension DockLayout {
 
         // Cross-group move
         guard findGroupPanel(toGroupId) != nil else {
-            print("[LAYOUT] Warning: movingChild - target group \(toGroupId.uuidString.prefix(8)) not found in layout")
+            DockLog.debug(.layout, "[LAYOUT] Warning: movingChild - target group \(toGroupId.uuidString.prefix(8)) not found in layout")
             return self
         }
 
@@ -162,13 +162,13 @@ public extension DockLayout {
     ) -> DockLayout {
         // GUARD: the target must exist, or step 1 would delete the child
         guard let groupInfo = findGroupPanel(groupId), let group = groupInfo.panel.group else {
-            print("[LAYOUT] Warning: splitting - target group \(groupId.uuidString.prefix(8)) not found in layout")
+            DockLog.debug(.layout, "[LAYOUT] Warning: splitting - target group \(groupId.uuidString.prefix(8)) not found in layout")
             return self
         }
 
         // GUARD: Check if this is a no-op
         if group.children.count == 1 && group.children.first?.id == child.id {
-            print("[LAYOUT] No-op: Cannot split single-child group with its only child")
+            DockLog.debug(.layout, "[LAYOUT] No-op: Cannot split single-child group with its only child")
             return self
         }
 

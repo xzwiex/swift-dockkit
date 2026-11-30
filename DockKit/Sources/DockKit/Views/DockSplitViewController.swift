@@ -103,11 +103,17 @@ public class DockSplitViewController: NSSplitViewController, DockStageReconcilab
     private var group: PanelGroup {
         get {
             guard case .group(let g) = panel.content else {
-                fatalError("DockSplitViewController requires a panel with .group content")
+                DockLog.fault(.split, "DockSplitViewController requires a panel with .group content; using an empty split group")
+                return PanelGroup(style: .split)
             }
             return g
         }
         set {
+            // Never replace non-group content with a group: that would lose the original content.
+            guard panel.group != nil else {
+                DockLog.fault(.split, "DockSplitViewController: refusing to write a group into a panel without group content")
+                return
+            }
             panel.content = .group(newValue)
         }
     }
@@ -124,7 +130,9 @@ public class DockSplitViewController: NSSplitViewController, DockStageReconcilab
     }
 
     public init(panel: Panel) {
-        assert(panel.group?.style == .split, "DockSplitViewController requires a panel with split group style")
+        if panel.group?.style != .split {
+            DockLog.fault(.split, "DockSplitViewController requires a panel with split group style")
+        }
         self.panel = panel
         super.init(nibName: nil, bundle: nil)
     }
@@ -243,6 +251,10 @@ public class DockSplitViewController: NSSplitViewController, DockStageReconcilab
 
     /// Insert a new child panel at the specified index
     public func insertChild(_ childPanel: Panel, at index: Int) {
+        guard panel.group != nil else {
+            DockLog.fault(.split, "insertChild: panel has no group content; ignoring")
+            return
+        }
         let insertIndex = max(0, min(index, group.children.count))
 
         // Update model
@@ -381,6 +393,10 @@ public class DockSplitViewController: NSSplitViewController, DockStageReconcilab
 
     /// Update the split axis (for reconciliation)
     public func updateAxis(_ axis: SplitAxis) {
+        guard panel.group != nil else {
+            DockLog.fault(.split, "updateAxis: panel has no group content; ignoring")
+            return
+        }
         var g = group
         g.axis = axis
         self.group = g
@@ -392,7 +408,7 @@ public class DockSplitViewController: NSSplitViewController, DockStageReconcilab
     /// split with a usable size the dividers move now; otherwise the
     /// proportions stay pending and `viewDidLayout` applies them.
     public func setProportions(_ proportions: [CGFloat]) {
-        guard proportions.count == group.proportions.count else { return }
+        guard panel.group != nil, proportions.count == group.proportions.count else { return }
         var g = group
         g.proportions = proportions
         self.group = g

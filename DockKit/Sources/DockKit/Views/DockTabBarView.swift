@@ -22,6 +22,13 @@ public extension DockTabBarViewDelegate {
     func tabBar(_ tabBar: DockTabBarView, didRequestNewTabWith actionId: String?) {}
 }
 
+/// A system symbol image, or an empty image (with a logged fault) if the symbol is unavailable.
+fileprivate func dockSymbolImage(_ name: String, description: String) -> NSImage {
+    if let image = NSImage(systemSymbolName: name, accessibilityDescription: description) { return image }
+    DockLog.fault(.tabs, "system symbol '\(name)' is unavailable; using an empty image")
+    return NSImage(size: NSSize(width: 16, height: 16))
+}
+
 /// NSButton that carries a `PanelAddAction.id` so the click handler can
 /// identify which "+" button the user pressed. `actionId == nil` means the
 /// default/legacy single-button case.
@@ -164,11 +171,12 @@ public class DockTabBarView: NSView, NSDraggingSource {
         rebuildAddButtons(actions: [], renderer: nil)
 
         // Setup drop indicator
-        dropIndicatorView = NSView()
-        dropIndicatorView?.wantsLayer = true
-        dropIndicatorView?.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
-        dropIndicatorView?.isHidden = true
-        addSubview(dropIndicatorView!)
+        let indicator = NSView()
+        indicator.wantsLayer = true
+        indicator.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
+        indicator.isHidden = true
+        dropIndicatorView = indicator
+        addSubview(indicator)
     }
 
     private func setupDragAndDrop() {
@@ -289,8 +297,7 @@ public class DockTabBarView: NSView, NSDraggingSource {
         let effectiveStyle = groupStyle
         switch effectiveStyle {
         case .tabs, .split, .stages:
-            if activeRenderer != nil {
-                let renderer = activeRenderer!
+            if let renderer = activeRenderer {
                 for (index, view) in customTabViews.enumerated() {
                     renderer.setFocused(focused && index == selectedIndex, on: view)
                 }
@@ -613,7 +620,7 @@ public class DockTabBarView: NSView, NSDraggingSource {
     private func makeBuiltInAddButton(for action: PanelAddAction?) -> NSView {
         let symbol = action?.iconName ?? "plus"
         let image = NSImage(systemSymbolName: symbol, accessibilityDescription: action?.tooltip ?? "New Tab")
-            ?? NSImage(systemSymbolName: "plus", accessibilityDescription: "New Tab")!
+            ?? dockSymbolImage("plus", description: "New Tab")
         let button = AddActionButton(image: image, target: self, action: #selector(addButtonClicked(_:)))
         button.bezelStyle = .accessoryBarAction
         button.isBordered = false
@@ -919,7 +926,7 @@ public class DockTabButton: NSView, DockTabView {
         addSubview(titleLabel)
 
         // Close button
-        closeButton = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close")!, target: self, action: #selector(closeClicked))
+        closeButton = NSButton(image: dockSymbolImage("xmark", description: "Close"), target: self, action: #selector(closeClicked))
         closeButton.bezelStyle = .accessoryBarAction
         closeButton.isBordered = false
         closeButton.translatesAutoresizingMaskIntoConstraints = false
@@ -1111,7 +1118,7 @@ public class DockThumbnailButton: NSView, DockTabView {
         addSubview(titleLabel)
 
         // Close button (top-right corner)
-        closeButton = NSButton(image: NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: "Close")!, target: self, action: #selector(closeClicked))
+        closeButton = NSButton(image: dockSymbolImage("xmark.circle.fill", description: "Close"), target: self, action: #selector(closeClicked))
         closeButton.bezelStyle = .accessoryBarAction
         closeButton.isBordered = false
         closeButton.translatesAutoresizingMaskIntoConstraints = false

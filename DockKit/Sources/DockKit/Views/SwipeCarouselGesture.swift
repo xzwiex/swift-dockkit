@@ -400,7 +400,11 @@ import AppKit
         CVDisplayLinkCreateWithActiveCGDisplays(&link)
         guard let link = link else { return }
         let callback: CVDisplayLinkOutputCallback = { _, _, _, _, _, ctx in
-            let engine = Unmanaged<SwipeCarouselGesture>.fromOpaque(ctx!).takeUnretainedValue()
+            guard let ctx else {
+                DockLog.fault(.stage, "swipe display link fired without a context; stopping")
+                return kCVReturnError
+            }
+            let engine = Unmanaged<SwipeCarouselGesture>.fromOpaque(ctx).takeUnretainedValue()
             // Runs on the display link's thread: hop to the main actor for the tick.
             Task { @MainActor in engine.tickSpring() }
             return kCVReturnSuccess

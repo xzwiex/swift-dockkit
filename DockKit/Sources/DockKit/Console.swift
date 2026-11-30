@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 // MARK: - Log Level
 
@@ -100,7 +101,12 @@ public final class Console {
     // MARK: - Entry Management
 
     /// File URL for persistent logging (set to enable file logging)
-    nonisolated(unsafe) public static var logFileURL: URL?
+    /// Lock-backed so reads and writes are safe from any thread.
+    nonisolated public static var logFileURL: URL? {
+        get { logFileURLState.withLock { $0 } }
+        set { logFileURLState.withLock { $0 = newValue } }
+    }
+    nonisolated private static let logFileURLState = OSAllocatedUnfairLock<URL?>(initialState: nil)
 
     /// Add a new log entry
     private func addEntry(_ level: LogLevel, message: String, source: String?) {
@@ -131,8 +137,8 @@ public final class Console {
         }
         let logLine = "\(levelPrefix) \(message)"
 
-        // Print to stdout for Xcode console visibility
-        print(logLine)
+        // Echo to the unified log via DockLog (debug level, only when DockLog.isEnabled); never to stdout
+        DockLog.debug(.diagnostics, logLine)
 
         // Write to file if enabled
         if let fileURL = Console.logFileURL {

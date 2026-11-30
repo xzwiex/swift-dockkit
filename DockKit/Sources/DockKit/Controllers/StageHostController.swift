@@ -232,7 +232,12 @@ import AppKit
     @discardableResult
     public func addNewStage(title: String? = nil, iconName: String? = nil) -> Panel {
         guard var group = panel.group else {
-            fatalError("StageHostController requires a panel with group content")
+            DockLog.fault(.stage, "addNewStage: StageHostController requires a panel with group content; not adding a stage")
+            return Panel(
+                title: title ?? "Stage",
+                iconName: iconName,
+                content: .group(PanelGroup(style: .tabs))
+            )
         }
 
         let stageNumber = group.children.count + 1

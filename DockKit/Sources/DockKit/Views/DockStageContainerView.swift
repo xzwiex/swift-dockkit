@@ -343,7 +343,8 @@ public class DockStageContainerView: NSView {
         clipView.addSubview(contentView)
 
         // ContentView leading constraint (will be updated for sliding animation)
-        contentViewLeadingConstraint = contentView.leadingAnchor.constraint(equalTo: clipView.leadingAnchor)
+        let leadingConstraint = contentView.leadingAnchor.constraint(equalTo: clipView.leadingAnchor)
+        contentViewLeadingConstraint = leadingConstraint
 
         NSLayoutConstraint.activate([
             clipView.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -354,7 +355,7 @@ public class DockStageContainerView: NSView {
             contentView.topAnchor.constraint(equalTo: clipView.topAnchor),
             contentView.bottomAnchor.constraint(equalTo: clipView.bottomAnchor),
             contentView.heightAnchor.constraint(equalTo: clipView.heightAnchor),
-            contentViewLeadingConstraint!
+            leadingConstraint
         ])
     }
 
@@ -662,7 +663,8 @@ public class DockStageContainerView: NSView {
             )
             let tabGroupVC = DockTabGroupViewController(panel: tabGroupPanel)
             tabGroupVC.panelProvider = { [weak self] id in
-                self?.delegate?.stageContainer(self!, panelForId: id)
+                guard let self else { return nil }
+                return self.delegate?.stageContainer(self, panelForId: id)
             }
             tabGroupVC.delegate = self
             tabGroupVC.swipeGestureDelegate = self
@@ -675,7 +677,8 @@ public class DockStageContainerView: NSView {
                 splitVC.dockDelegate = self
                 splitVC.tabGroupDelegate = self
                 splitVC.panelProvider = { [weak self] id in
-                    self?.delegate?.stageContainer(self!, panelForId: id)
+                    guard let self else { return nil }
+                    return self.delegate?.stageContainer(self, panelForId: id)
                 }
                 splitVC.swipeGestureDelegate = self
                 return splitVC
@@ -683,7 +686,8 @@ public class DockStageContainerView: NSView {
             case .tabs, .thumbnails:
                 let tabGroupVC = DockTabGroupViewController(panel: stagePanel)
                 tabGroupVC.panelProvider = { [weak self] id in
-                    self?.delegate?.stageContainer(self!, panelForId: id)
+                    guard let self else { return nil }
+                    return self.delegate?.stageContainer(self, panelForId: id)
                 }
                 tabGroupVC.delegate = self
                 tabGroupVC.swipeGestureDelegate = self
@@ -694,7 +698,8 @@ public class DockStageContainerView: NSView {
                 let hostVC = DockStageHostViewController(
                     panel: stagePanel,
                     panelProvider: { [weak self] id in
-                        self?.delegate?.stageContainer(self!, panelForId: id)
+                        guard let self else { return nil }
+                        return self.delegate?.stageContainer(self, panelForId: id)
                     }
                 )
                 // Connect gesture bubbling - nested host bubbles to this container
@@ -1051,7 +1056,11 @@ public class DockStageContainerView: NSView {
         guard let link = link else { return }
 
         let callback: CVDisplayLinkOutputCallback = { displayLink, inNow, inOutputTime, flagsIn, flagsOut, displayLinkContext in
-            let container = Unmanaged<DockStageContainerView>.fromOpaque(displayLinkContext!).takeUnretainedValue()
+            guard let displayLinkContext else {
+                DockLog.fault(.stage, "display link fired without a context; stopping")
+                return kCVReturnError
+            }
+            let container = Unmanaged<DockStageContainerView>.fromOpaque(displayLinkContext).takeUnretainedValue()
 
             // Runs on the display link's thread: hop to the main actor.
             Task { @MainActor in

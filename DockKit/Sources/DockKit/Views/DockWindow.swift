@@ -412,8 +412,8 @@ public class DockWindow: NSWindow {
     public override func close() {
         // Debug: trace where close is being called from
         if layoutManager?.verboseLogging == true {
-            print("[WINDOW] close() called on window \(windowId.uuidString.prefix(8))")
-            Thread.callStackSymbols.prefix(10).forEach { print("  \($0)") }
+            DockLog.verbose(.window, "[WINDOW] close() called on window \(windowId.uuidString.prefix(8))")
+            Thread.callStackSymbols.prefix(10).forEach { DockLog.verbose(.window, "  \($0)") }
         }
 
         dockDelegate?.dockWindow(self, didClose: ())

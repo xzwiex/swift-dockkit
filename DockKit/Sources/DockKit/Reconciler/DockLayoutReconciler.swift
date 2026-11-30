@@ -53,11 +53,11 @@ import AppKit
         }
 
         // Phase 1: Pre-detach notifications for children that will move
-        if verboseLogging { print("[RECONCILER] Phase 1: Pre-detach notifications for \(diff.movedChildren.count) child(ren)") }
+        if verboseLogging { DockLog.verbose(.reconciler, "[RECONCILER] Phase 1: Pre-detach notifications for \(diff.movedChildren.count) child(ren)") }
         notifyPanelsWillDetach(for: diff, in: windows)
 
         // Phase 2: Close removed windows
-        if verboseLogging { print("[RECONCILER] Phase 2: Close removed windows: \(diff.removedPanelIds.map { $0.uuidString.prefix(8) })") }
+        if verboseLogging { DockLog.verbose(.reconciler, "[RECONCILER] Phase 2: Close removed windows: \(diff.removedPanelIds.map { $0.uuidString.prefix(8) })") }
         for panelId in diff.removedPanelIds {
             if let index = windows.firstIndex(where: { $0.windowId == panelId }) {
                 let window = windows[index]
@@ -65,22 +65,22 @@ import AppKit
                 detachAllPanels(from: window.rootPanel)
                 window.close()
                 windows.remove(at: index)
-                if verboseLogging { print("[RECONCILER]   Closed window \(panelId.uuidString.prefix(8))") }
+                if verboseLogging { DockLog.verbose(.reconciler, "[RECONCILER]   Closed window \(panelId.uuidString.prefix(8))") }
             }
         }
 
         // Phase 3: Create new windows
-        if verboseLogging { print("[RECONCILER] Phase 3: Create new windows: \(diff.addedPanelIds.map { $0.uuidString.prefix(8) })") }
+        if verboseLogging { DockLog.verbose(.reconciler, "[RECONCILER] Phase 3: Create new windows: \(diff.addedPanelIds.map { $0.uuidString.prefix(8) })") }
         for rootPanel in targetLayout.panels {
             if diff.addedPanelIds.contains(rootPanel.id) {
                 let newWindow = windowFactory(rootPanel)
                 windows.append(newWindow)
-                if verboseLogging { print("[RECONCILER]   Created window \(rootPanel.id.uuidString.prefix(8))") }
+                if verboseLogging { DockLog.verbose(.reconciler, "[RECONCILER]   Created window \(rootPanel.id.uuidString.prefix(8))") }
             }
         }
 
         // Phase 4: Reconcile existing windows
-        if verboseLogging { print("[RECONCILER] Phase 4: Reconcile \(diff.modifiedPanels.count) modified window(s)") }
+        if verboseLogging { DockLog.verbose(.reconciler, "[RECONCILER] Phase 4: Reconcile \(diff.modifiedPanels.count) modified window(s)") }
         let targetPanelsById = Dictionary(uniqueKeysWithValues: targetLayout.panels.map { ($0.id, $0) })
 
         for window in windows {
@@ -89,19 +89,19 @@ import AppKit
                 continue
             }
 
-            if verboseLogging { print("[RECONCILER]   Reconciling window \(window.windowId.uuidString.prefix(8)): frame=\(modification.frameChanged), fullscreen=\(modification.fullScreenChanged), nodes=\(modification.nodeChanges.hasChanges)") }
+            if verboseLogging { DockLog.verbose(.reconciler, "[RECONCILER]   Reconciling window \(window.windowId.uuidString.prefix(8)): frame=\(modification.frameChanged), fullscreen=\(modification.fullScreenChanged), nodes=\(modification.nodeChanges.hasChanges)") }
             reconcileWindow(window, with: targetPanel, modification: modification)
         }
 
         // Phase 5: Apply child moves across windows
-        if verboseLogging { print("[RECONCILER] Phase 5: Apply \(diff.movedChildren.count) child move(s)") }
+        if verboseLogging { DockLog.verbose(.reconciler, "[RECONCILER] Phase 5: Apply \(diff.movedChildren.count) child move(s)") }
         applyChildMoves(diff.movedChildren, in: &windows, targetLayout: targetLayout)
 
         // Phase 6: Post-dock notifications
-        if verboseLogging { print("[RECONCILER] Phase 6: Post-dock notifications") }
+        if verboseLogging { DockLog.verbose(.reconciler, "[RECONCILER] Phase 6: Post-dock notifications") }
         notifyPanelsDidDock(for: diff, in: windows)
 
-        if verboseLogging { print("[RECONCILER] Reconciliation complete. Window count: \(windows.count)") }
+        if verboseLogging { DockLog.verbose(.reconciler, "[RECONCILER] Reconciliation complete. Window count: \(windows.count)") }
         return windows
     }
 
@@ -167,7 +167,7 @@ import AppKit
         if !success {
             // Fallback: update model to target and rebuild the entire layout
             if verboseLogging {
-                print("[RECONCILER] In-place reconciliation failed, rebuilding layout")
+                DockLog.verbose(.reconciler, "[RECONCILER] In-place reconciliation failed, rebuilding layout")
             }
             window.rootPanel = resolvePanel(targetPanel)
             window.rebuildLayout()
@@ -178,7 +178,7 @@ import AppKit
             // child moves to fail because the target group ID won't be found.
             window.rootPanel = resolvePanel(targetPanel)
             if verboseLogging {
-                print("[RECONCILER] In-place reconciliation succeeded, updated rootPanel model")
+                DockLog.verbose(.reconciler, "[RECONCILER] In-place reconciliation succeeded, updated rootPanel model")
             }
         }
     }
@@ -233,13 +233,16 @@ import AppKit
     }
 
     /// Reconcile a split view controller with its target state
-    private func reconcileSplit(
+    func reconcileSplit(
         _ splitVC: DockSplitViewController,
         with targetPanel: Panel,
         targetGroup: PanelGroup,
         window: DockWindow
     ) -> Bool {
-        let currentGroup = splitVC.panel.group!
+        guard let currentGroup = splitVC.panel.group else {
+            DockLog.fault(.reconciler, "reconcile: split controller \(splitVC.panel.id) has no group content; falling back to rebuild")
+            return false
+        }
 
         // Update axis if changed
         if currentGroup.axis != targetGroup.axis {
@@ -289,7 +292,10 @@ import AppKit
         with targetChildren: [Panel],
         window: DockWindow
     ) -> Bool {
-        let currentGroup = splitVC.panel.group!
+        guard let currentGroup = splitVC.panel.group else {
+            DockLog.fault(.reconciler, "reconcile: split controller \(splitVC.panel.id) has no group content; falling back to rebuild")
+            return false
+        }
 
         // Build maps for matching
         var currentChildMap: [UUID: (index: Int, vc: NSViewController)] = [:]
@@ -383,8 +389,10 @@ import AppKit
         targetLayout: DockLayout
     ) {
         // Group moves by source window to batch removals
-        let movesBySource = Dictionary(grouping: moves.filter { $0.fromRootPanelId != nil }) {
-            $0.fromRootPanelId!
+        var movesBySource: [UUID: [ChildMove]] = [:]
+        for move in moves {
+            guard let sourceId = move.fromRootPanelId else { continue }
+            movesBySource[sourceId, default: []].append(move)
         }
 
         // Track children we need to insert
@@ -458,7 +466,7 @@ import AppKit
     ) {
         guard let tabGroupVC = findTabGroupController(withId: groupId, in: window.rootViewController) else {
             if verboseLogging {
-                print("[RECONCILER] Warning: Target tab group \(groupId) not found")
+                DockLog.verbose(.reconciler, "[RECONCILER] Warning: Target tab group \(groupId) not found")
             }
             return
         }
@@ -467,7 +475,7 @@ import AppKit
         let existingChildren = tabGroupVC.group?.children ?? []
         if existingChildren.contains(where: { $0.id == child.id }) {
             if verboseLogging {
-                print("[RECONCILER] Child \(child.id.uuidString.prefix(8)) already in target group, skipping insert")
+                DockLog.verbose(.reconciler, "[RECONCILER] Child \(child.id.uuidString.prefix(8)) already in target group, skipping insert")
             }
             return
         }
@@ -548,11 +556,11 @@ import AppKit
             // Leaf panel - try to resolve via panelProvider
             if let dockablePanel = panelProvider?(targetPanel.id) {
                 if verboseLogging {
-                    print("[RECONCILER] resolvePanel: FOUND panel '\(dockablePanel.panelTitle)' for \(targetPanel.id.uuidString.prefix(8))")
+                    DockLog.verbose(.reconciler, "[RECONCILER] resolvePanel: FOUND panel '\(dockablePanel.panelTitle)' for \(targetPanel.id.uuidString.prefix(8))")
                 }
             } else {
                 if verboseLogging {
-                    print("[RECONCILER] resolvePanel: panelProvider returned NIL for \(targetPanel.id.uuidString.prefix(8)) - creating placeholder")
+                    DockLog.verbose(.reconciler, "[RECONCILER] resolvePanel: panelProvider returned NIL for \(targetPanel.id.uuidString.prefix(8)) - creating placeholder")
                 }
             }
             return targetPanel

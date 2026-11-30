@@ -646,7 +646,7 @@ extension DockContainerViewController: DockTabGroupViewControllerDelegate {
     public func tabGroup(_ tabGroup: DockTabGroupViewController, wantsToSplit direction: DockSplitDirection, withPanelId panelId: UUID) {
         // Look up the dockable panel from registry
         guard let panel = panelRegistry[panelId] else {
-            print("Warning: Could not find panel for child \(panelId)")
+            DockLog.debug(.manager, "Warning: Could not find panel for child \(panelId)")
             return
         }
 
@@ -806,7 +806,7 @@ extension DockContainerViewController: DockWindowDelegate {
 
     public func dockWindow(_ window: DockWindow, wantsToSplit direction: DockSplitDirection, withPanelId panelId: UUID, in tabGroup: DockTabGroupViewController) {
         // Handle split request from floating window - for now just log
-        print("[DockContainerVC] Floating window requested split - not implemented")
+        DockLog.debug(.manager, "[DockContainerVC] Floating window requested split - not implemented")
     }
 
     public func dockWindow(_ window: DockWindow, didReceiveTab tabInfo: DockTabDragInfo, in tabGroup: DockTabGroupViewController, at index: Int) {
