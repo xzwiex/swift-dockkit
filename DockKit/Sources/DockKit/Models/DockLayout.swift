@@ -215,6 +215,12 @@ public struct Panel: Codable, Identifiable, Equatable, Sendable {
     /// a layout, `DockWindowPlacement` uses it: a frame whose display is gone,
     /// or that is off every live screen, is placed on a live screen. The diff
     /// ignores it. Optional: layouts without it decode as before.
+    ///
+    /// After a restore that had to move a window (its display was gone, or its
+    /// frame was off every live screen), `getLayout()` reports the placed
+    /// frame, not the saved one. A host that keeps re-sending its saved frame
+    /// never gets an empty diff from it, so it should adopt `getLayout()` once
+    /// it has restored.
     public var screenId: String?
 
     private enum CodingKeys: String, CodingKey {

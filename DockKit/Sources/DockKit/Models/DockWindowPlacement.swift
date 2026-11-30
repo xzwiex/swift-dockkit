@@ -15,6 +15,11 @@ public struct DockScreenInfo: Equatable, Sendable {
 
 /// Where a restored window goes: its saved frame when that frame is reachable
 /// on a live screen, otherwise the nearest live screen's visible area.
+///
+/// When this moves a window, `DockLayoutManager.getLayout()` reports the placed
+/// frame afterwards, not the saved one: a host that keeps re-sending its saved
+/// frame never gets an empty diff, so it should adopt `getLayout()` after
+/// restoring.
 public enum DockWindowPlacement {
     /// Pixels of the title-bar strip that must lie on some screen's visibleFrame for a frame to count as reachable.
     public static let minimumVisibleTitleBarWidth: CGFloat = 40
