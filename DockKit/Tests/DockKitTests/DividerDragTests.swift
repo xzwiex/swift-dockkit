@@ -126,4 +126,14 @@ import AppKit
                                         userInfo: ["groupId": t.root.id, "dividerIndex": 0])
         XCTAssertTrue(delegate.dividerDrags.isEmpty)
     }
+
+    func testAStaleBeginRecordDoesNotPairWithALaterDragThatFailedToBegin() {
+        let t = twoUp()
+        let info: [AnyHashable: Any] = ["groupId": t.root.id, "dividerIndex": 0]
+        NotificationCenter.default.post(name: .dockDividerDragDidBegin, object: t.split, userInfo: info) // its end is lost
+        t.split.view.removeFromSuperview()
+        NotificationCenter.default.post(name: .dockDividerDragDidBegin, object: t.split, userInfo: info) // fails the window guard
+        NotificationCenter.default.post(name: .dockDividerDragDidEnd, object: t.split, userInfo: info)
+        XCTAssertEqual(delegate.dividerDrags.map(\.event), ["begin"], "an end was reported for a drag whose begin never was")
+    }
 }

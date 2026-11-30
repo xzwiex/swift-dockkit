@@ -60,16 +60,15 @@ import AppKit
             forName: .dockDividerDragDidBegin, object: nil, queue: .main
         ) { [weak self] note in
             // Cast outside: `Notification` is not Sendable, the controller is main-actor.
-            guard let split = note.object as? DockSplitViewController, let info = note.userInfo else { return }
-            nonisolated(unsafe) let userInfo = info
-            MainActor.assumeIsolated { self?.dividerDrag(began: true, in: split, userInfo: userInfo) } // queue: .main
+            guard let split = note.object as? DockSplitViewController else { return }
+            let groupId = note.userInfo?["groupId"] as? UUID, dividerIndex = note.userInfo?["dividerIndex"] as? Int
+            MainActor.assumeIsolated { self?.dividerDrag(began: true, in: split, groupId: groupId, dividerIndex: dividerIndex) } // queue: .main
         })
         dividerObservers.append(center.addObserver(
             forName: .dockDividerDragDidEnd, object: nil, queue: .main
         ) { [weak self] note in
-            guard let split = note.object as? DockSplitViewController, let info = note.userInfo else { return }
-            nonisolated(unsafe) let userInfo = info
-            MainActor.assumeIsolated { self?.dividerDrag(began: false, in: split, userInfo: userInfo) } // queue: .main
+            guard let split = note.object as? DockSplitViewController else { return }
+            MainActor.assumeIsolated { self?.dividerDrag(began: false, in: split, groupId: nil, dividerIndex: nil) } // queue: .main
         })
     }
 
@@ -83,11 +82,13 @@ import AppKit
     /// Forward a divider drag in one of this manager's windows to the delegate. The end is
     /// paired with the recorded begin, so it is reported even if the split left its window
     /// (a rebuilt layout, a closed window) during the drag.
-    private func dividerDrag(began: Bool, in split: DockSplitViewController, userInfo: [AnyHashable: Any]) {
+    private func dividerDrag(began: Bool, in split: DockSplitViewController, groupId: UUID?, dividerIndex: Int?) {
         let key = ObjectIdentifier(split)
         if began {
+            // A record still here is from a begin whose end was lost: it must not pair with this drag's end.
+            dividerDragsInFlight.removeValue(forKey: key)
             guard let window = split.view.window as? DockWindow, windows.contains(where: { $0 === window }),
-                  let groupId = userInfo["groupId"] as? UUID, let index = userInfo["dividerIndex"] as? Int else { return }
+                  let groupId = groupId, let index = dividerIndex else { return }
             dividerDragsInFlight[key] = (groupId, index, window.windowId)
             delegate?.layoutManager(self, dividerDragDidBeginIn: groupId, dividerIndex: index, windowId: window.windowId)
         } else if let drag = dividerDragsInFlight.removeValue(forKey: key) {
