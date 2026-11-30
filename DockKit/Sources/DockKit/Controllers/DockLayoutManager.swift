@@ -50,8 +50,49 @@ import AppKit
 
     // MARK: - Initialization
 
+    // nonisolated(unsafe): only touched on the main actor, and by `deinit` when nothing else references the manager.
+    nonisolated(unsafe) private var dividerObservers: [NSObjectProtocol] = []
+
     public init() {
         focusTracker.manager = self
+        let center = NotificationCenter.default
+        dividerObservers.append(center.addObserver(
+            forName: .dockDividerDragDidBegin, object: nil, queue: .main
+        ) { [weak self] note in
+            // Cast outside: `Notification` is not Sendable, the controller is main-actor.
+            guard let split = note.object as? DockSplitViewController, let info = note.userInfo else { return }
+            nonisolated(unsafe) let userInfo = info
+            MainActor.assumeIsolated { self?.dividerDrag(began: true, in: split, userInfo: userInfo) } // queue: .main
+        })
+        dividerObservers.append(center.addObserver(
+            forName: .dockDividerDragDidEnd, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let split = note.object as? DockSplitViewController, let info = note.userInfo else { return }
+            nonisolated(unsafe) let userInfo = info
+            MainActor.assumeIsolated { self?.dividerDrag(began: false, in: split, userInfo: userInfo) } // queue: .main
+        })
+    }
+
+    deinit {
+        for observer in dividerObservers { NotificationCenter.default.removeObserver(observer) }
+    }
+
+    /// Drags whose begin was forwarded and whose end is still owed, by split controller.
+    private var dividerDragsInFlight: [ObjectIdentifier: (groupId: UUID, dividerIndex: Int, windowId: UUID)] = [:]
+
+    /// Forward a divider drag in one of this manager's windows to the delegate. The end is
+    /// paired with the recorded begin, so it is reported even if the split left its window
+    /// (a rebuilt layout, a closed window) during the drag.
+    private func dividerDrag(began: Bool, in split: DockSplitViewController, userInfo: [AnyHashable: Any]) {
+        let key = ObjectIdentifier(split)
+        if began {
+            guard let window = split.view.window as? DockWindow, windows.contains(where: { $0 === window }),
+                  let groupId = userInfo["groupId"] as? UUID, let index = userInfo["dividerIndex"] as? Int else { return }
+            dividerDragsInFlight[key] = (groupId, index, window.windowId)
+            delegate?.layoutManager(self, dividerDragDidBeginIn: groupId, dividerIndex: index, windowId: window.windowId)
+        } else if let drag = dividerDragsInFlight.removeValue(forKey: key) {
+            delegate?.layoutManager(self, dividerDragDidEndIn: drag.groupId, dividerIndex: drag.dividerIndex, windowId: drag.windowId)
+        }
     }
 
     // MARK: - Core API (JSON Source of Truth)
@@ -614,6 +655,14 @@ import AppKit
     /// once per change, never when the value stays the same.
     func layoutManager(_ manager: DockLayoutManager, didChangeFocusedPanel panelId: UUID?, previous: UUID?)
 
+    /// The person started dragging a divider of split `groupId` (`dividerIndex` counts
+    /// from 0, between children `dividerIndex` and `dividerIndex + 1`). Always followed
+    /// by `dividerDragDidEndIn`; use the pair to throttle streaming panels.
+    func layoutManager(_ manager: DockLayoutManager, dividerDragDidBeginIn groupId: UUID, dividerIndex: Int, windowId: UUID)
+
+    /// The divider drag begun by `dividerDragDidBeginIn` ended (mouse up).
+    func layoutManager(_ manager: DockLayoutManager, dividerDragDidEndIn groupId: UUID, dividerIndex: Int, windowId: UUID)
+
     // MARK: - Proposals (UI-initiated actions)
 
     /// User clicked the close button on a tab. The delegate should remove the panel
@@ -666,6 +715,8 @@ public extension DockLayoutManagerDelegate {
     }
     func layoutManagerDidChangeLayout(_ manager: DockLayoutManager) {}
     func layoutManager(_ manager: DockLayoutManager, didChangeFocusedPanel panelId: UUID?, previous: UUID?) {}
+    func layoutManager(_ manager: DockLayoutManager, dividerDragDidBeginIn groupId: UUID, dividerIndex: Int, windowId: UUID) {}
+    func layoutManager(_ manager: DockLayoutManager, dividerDragDidEndIn groupId: UUID, dividerIndex: Int, windowId: UUID) {}
 
     func layoutManager(_ manager: DockLayoutManager, didRequestClosePanel panelId: UUID, in groupId: UUID, windowId: UUID) {
         manager.removePanel(panelId)

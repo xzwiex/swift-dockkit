@@ -48,6 +48,14 @@ final class RecordingDelegate: DockLayoutManagerDelegate {
     var closeProposals: [[UUID]] = []
     var focusChanges: [(UUID?, UUID?)] = []
     var closedWindows: [(windowId: UUID, panelIds: [UUID])] = []
+    /// Divider drag events in arrival order: "begin" or "end", with the split's id, divider index and window id.
+    var dividerDrags: [(event: String, groupId: UUID, dividerIndex: Int, windowId: UUID)] = []
+    func layoutManager(_ manager: DockLayoutManager, dividerDragDidBeginIn groupId: UUID, dividerIndex: Int, windowId: UUID) {
+        dividerDrags.append(("begin", groupId, dividerIndex, windowId))
+    }
+    func layoutManager(_ manager: DockLayoutManager, dividerDragDidEndIn groupId: UUID, dividerIndex: Int, windowId: UUID) {
+        dividerDrags.append(("end", groupId, dividerIndex, windowId))
+    }
     func layoutManagerDidChangeLayout(_ manager: DockLayoutManager) { layoutChanges += 1 }
     func layoutManager(_ manager: DockLayoutManager, didChangeFocusedPanel panelId: UUID?, previous: UUID?) {
         focusChanges.append((panelId, previous))

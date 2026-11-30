@@ -11,6 +11,40 @@ public class DockSplitView: NSSplitView {
         return Self.dividerGap
     }
 
+    /// The controller that owns this view; the drag notifications come from it.
+    weak var owner: DockSplitViewController?
+
+    /// NSSplitView only gets a mouse down on a divider (or the gap beside it) and runs its
+    /// tracking loop inside `super.mouseDown` until the mouse is released. Bracket that with
+    /// begin/end notifications so hosts can throttle panels while a divider moves.
+    public override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        guard let owner = owner, let index = dividerIndex(at: point) else {
+            super.mouseDown(with: event)
+            return
+        }
+        let info: [String: Any] = ["groupId": owner.panel.id, "dividerIndex": index]
+        NotificationCenter.default.post(name: .dockDividerDragDidBegin, object: owner, userInfo: info)
+        super.mouseDown(with: event)
+        NotificationCenter.default.post(name: .dockDividerDragDidEnd, object: owner, userInfo: info)
+    }
+
+    /// The divider whose gap holds `point`: the space between consecutive arranged subviews.
+    private func dividerIndex(at point: NSPoint) -> Int? {
+        let views = arrangedSubviews
+        guard views.count > 1 else { return nil }
+        for i in 0..<(views.count - 1) {
+            let a = views[i].frame, b = views[i + 1].frame
+            let gap = isVertical
+                ? NSRect(x: a.maxX, y: bounds.minY, width: max(b.minX - a.maxX, 0), height: bounds.height)
+                : NSRect(x: bounds.minX, y: a.maxY, width: bounds.width, height: max(b.minY - a.maxY, 0))
+            // Closed-interval hit test, so a click on the gap's edge still counts.
+            let isIn = isVertical ? (point.x >= gap.minX && point.x <= gap.maxX) : (point.y >= gap.minY && point.y <= gap.maxY)
+            if isIn { return i }
+        }
+        return nil
+    }
+
     public override func drawDivider(in rect: NSRect) {
         // Use windowBackgroundColor so the divider blends with the host
         // chrome in both light and dark mode (was hardcoded NSColor.black,
@@ -148,6 +182,7 @@ public class DockSplitViewController: NSSplitViewController, DockStageReconcilab
         // Use custom DockSplitView instead of default NSSplitView
         let customSplitView = DockSplitView()
         customSplitView.isVertical = group.axis == .horizontal
+        customSplitView.owner = self
         self.splitView = customSplitView
         self.view = customSplitView
     }
@@ -592,6 +627,14 @@ public extension Notification.Name {
     /// Posted by `DockLayoutManager` when its focused panel changes (object:
     /// the manager). userInfo carries `"panelId": UUID` when a panel is focused.
     static let dockFocusedPanelDidChange = Notification.Name("DockKit.focusedPanelDidChange")
+
+    /// Posted by `DockSplitViewController` when the person starts dragging one of
+    /// its dividers (object: the controller). userInfo carries `"groupId": UUID`
+    /// and `"dividerIndex": Int`. Always followed by `dockDividerDragDidEnd`.
+    static let dockDividerDragDidBegin = Notification.Name("DockKit.dividerDragDidBegin")
+
+    /// Posted when that drag ends (mouse up). Same object and userInfo as the begin.
+    static let dockDividerDragDidEnd = Notification.Name("DockKit.dividerDragDidEnd")
 }
 
 // NOTE: Do NOT implement splitView(_:constrainMinCoordinate:ofSubviewAt:) or
