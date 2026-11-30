@@ -211,9 +211,10 @@ public struct Panel: Codable, Identifiable, Equatable {
 
     /// The display the window was on, as a persistent display UUID string
     /// (see `DockWindow.screenIdentifier`). Recorded by
-    /// `DockLayoutManager.getLayout()` so a host app can tell whether a saved
-    /// frame's display is still attached; DockKit does not act on it, and the
-    /// diff ignores it. Optional: layouts without it decode as before.
+    /// `DockLayoutManager.getLayout()`. When a window is created or moved from
+    /// a layout, `DockWindowPlacement` uses it: a frame whose display is gone,
+    /// or that is off every live screen, is placed on a live screen. The diff
+    /// ignores it. Optional: layouts without it decode as before.
     public var screenId: String?
 
     private enum CodingKeys: String, CodingKey {

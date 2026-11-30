@@ -339,14 +339,8 @@ public class DockWindow: NSWindow {
     /// display's UUID, which survives reboots and reconnects (unlike its
     /// `CGDirectDisplayID` alone). Nil when the window is on no screen.
     public var screenIdentifier: String? {
-        guard let number = screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else {
-            return nil
-        }
-        let displayId = CGDirectDisplayID(number.uint32Value)
-        guard let uuid = CGDisplayCreateUUIDFromDisplayID(displayId)?.takeRetainedValue() else {
-            return String(displayId)
-        }
-        return CFUUIDCreateString(nil, uuid) as String
+        guard let screen = screen else { return nil }
+        return DockWindowPlacement.identifier(for: screen)
     }
 
     /// Add a panel to a specific tab group (or first available)

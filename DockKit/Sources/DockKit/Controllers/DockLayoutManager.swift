@@ -192,7 +192,10 @@ public class DockLayoutManager: DockWindowDelegate {
     private func createWindowFromPanel(_ panel: Panel) -> DockWindow {
         let window = makeWindow(
             rootPanel: panel,
-            frame: panel.frame ?? CGRect(x: 100, y: 100, width: 800, height: 600)
+            frame: DockWindowPlacement.placedFrame(
+                for: panel.frame ?? CGRect(x: 100, y: 100, width: 800, height: 600),
+                savedScreenId: panel.screenId,
+                screens: DockWindowPlacement.liveScreens())
         )
         window.makeKeyAndOrderFront(nil)
 

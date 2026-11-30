@@ -113,7 +113,9 @@ public class DockLayoutReconciler {
     ) {
         // Update frame if changed
         if modification.frameChanged, let frame = targetPanel.frame {
-            window.setFrame(frame, display: true, animate: false)
+            let placed = DockWindowPlacement.placedFrame(
+                for: frame, savedScreenId: targetPanel.screenId, screens: DockWindowPlacement.liveScreens())
+            window.setFrame(placed, display: true, animate: false)
         }
 
         // Handle fullscreen change (macOS manages this specially)

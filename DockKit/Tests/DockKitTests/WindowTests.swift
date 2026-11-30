@@ -29,6 +29,42 @@ final class WindowTests: DockKitTestCase {
         XCTAssertEqual(manager.getLayout().panels.first?.frame, root.frame)
     }
 
+    private var missingDisplayId: String { "00000000-DEAD-0000-0000-000000000000" }
+
+    private func isOnLiveScreen(_ frame: NSRect) -> Bool {
+        NSScreen.screens.contains { $0.visibleFrame.contains(frame) }
+    }
+
+    func testRestoredWindowFromMissingDisplayIsOnScreen() throws {
+        let a = makePanels("A")[0]
+        var root = tabGroupRoot([a])
+        root.isTopLevelWindow = true
+        let farX = NSScreen.screens.map { $0.frame.maxX }.max()! + 2000
+        root.frame = NSRect(x: farX, y: 100, width: 640, height: 410)
+        root.screenId = missingDisplayId
+        manager.updateLayout(DockLayout(panels: [root]))
+        spin()
+        let window = try XCTUnwrap(manager.windows.first)
+        XCTAssertTrue(isOnLiveScreen(window.frame), "window at \(window.frame)")
+        let saved = try XCTUnwrap(manager.getLayout().panels.first)
+        XCTAssertEqual(saved.frame, window.frame)
+        XCTAssertEqual(saved.screenId, window.screenIdentifier)
+        XCTAssertNotEqual(saved.screenId, missingDisplayId)
+    }
+
+    func testUpdateLayoutMovingExistingWindowOffScreenKeepsItOnScreen() throws {
+        let a = makePanels("A")[0]
+        let window = openWindow([a], slot: 0)
+        spin()
+        var layout = manager.getLayout().updatingPanelFrame(
+            window.windowId, frame: NSRect(x: 90000, y: 90000, width: 640, height: 410))
+        layout.panels[0].screenId = missingDisplayId
+        manager.updateLayout(layout)
+        spin()
+        let moved = try XCTUnwrap(manager.windows.first)
+        XCTAssertTrue(isOnLiveScreen(moved.frame), "window at \(moved.frame)")
+    }
+
     func testRestoredSplitProportionsAreHonored() throws {
         let p = makePanels("A", "B", "C")
         let left = Panel(content: .group(PanelGroup(children: [p[0].tab], style: .tabs)))
