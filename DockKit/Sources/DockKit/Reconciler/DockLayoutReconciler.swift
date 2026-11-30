@@ -297,45 +297,51 @@ public class DockLayoutReconciler {
         let toAdd = targetChildIds.subtracting(currentChildIds)
         let toKeep = currentChildIds.intersection(targetChildIds)
 
-        // Remove children (in reverse order to maintain indices)
-        for (index, item) in splitVC.splitViewItems.enumerated().reversed() {
+        // Phase 1: notify. Detach panels under every removed child before any
+        // structural change.
+        for item in splitVC.splitViewItems {
             let nodeId = nodeIdFromViewController(item.viewController)
-            if toRemove.contains(nodeId) {
-                // Detach panels before removing
-                if let tabGroupVC = item.viewController as? DockTabGroupViewController {
-                    let tabChildren = tabGroupVC.group?.children ?? []
-                    for child in tabChildren {
-                        if let dockablePanel = tabGroupVC.panelProvider?(child.id) {
-                            panelWillDetach?(dockablePanel)
-                        }
+            guard toRemove.contains(nodeId) else { continue }
+            if let tabGroupVC = item.viewController as? DockTabGroupViewController {
+                for child in tabGroupVC.group?.children ?? [] {
+                    if let dockablePanel = tabGroupVC.panelProvider?(child.id) {
+                        panelWillDetach?(dockablePanel)
                     }
                 }
-                splitVC.removeDockChild(at: index)
             }
         }
 
-        // Reorder and add children to match target
+        // Phase 2: structure. Insert new children first, then remove old ones,
+        // then reorder, so the split never drops to a transient one-item state
+        // (NSSplitView asks about dividers during any layout pass). No
+        // recursion or callbacks run until the item list is final.
+        for (targetIndex, targetChild) in targetChildren.enumerated() where toAdd.contains(targetChild.id) {
+            let resolvedChild = resolvePanel(targetChild)
+            splitVC.insertChild(resolvedChild, at: min(targetIndex, splitVC.splitViewItems.count))
+        }
+        for (index, item) in splitVC.splitViewItems.enumerated().reversed() {
+            if toRemove.contains(nodeIdFromViewController(item.viewController)) {
+                splitVC.removeDockChild(at: index)
+            }
+        }
         for (targetIndex, targetChild) in targetChildren.enumerated() {
-            let targetId = targetChild.id
+            guard let currentIndex = splitVC.splitViewItems.firstIndex(where: {
+                nodeIdFromViewController($0.viewController) == targetChild.id
+            }), currentIndex != targetIndex else { continue }
+            splitVC.moveChild(from: currentIndex, to: targetIndex)
+        }
 
-            if toKeep.contains(targetId) {
-                // This child exists - move to correct position if needed
-                if let currentInfo = currentChildMap[targetId] {
-                    // Recursively reconcile
-                    if !reconcileNode(
-                        currentVC: currentInfo.vc,
-                        targetPanel: targetChild,
-                        parentSplit: splitVC,
-                        indexInParent: targetIndex,
-                        window: window
-                    ) {
-                        return false
-                    }
-                }
-            } else if toAdd.contains(targetId) {
-                // New child - create and insert
-                let resolvedChild = resolvePanel(targetChild)
-                splitVC.insertChild(resolvedChild, at: targetIndex)
+        // Phase 3: recurse into kept children at their final indices.
+        for (targetIndex, targetChild) in targetChildren.enumerated() where toKeep.contains(targetChild.id) {
+            guard let currentInfo = currentChildMap[targetChild.id] else { continue }
+            if !reconcileNode(
+                currentVC: currentInfo.vc,
+                targetPanel: targetChild,
+                parentSplit: splitVC,
+                indexInParent: targetIndex,
+                window: window
+            ) {
+                return false
             }
         }
 

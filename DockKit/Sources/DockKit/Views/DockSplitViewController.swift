@@ -259,6 +259,36 @@ public class DockSplitViewController: NSSplitViewController, DockStageReconcilab
         }
     }
 
+    /// Move an existing child (same view controller, same model child) from
+    /// one index to another. The matching proportion moves with the child (the
+    /// view keeps its size when re-inserted), so the model keeps describing
+    /// what is on screen. No-op for equal or out-of-range indices.
+    public func moveChild(from sourceIndex: Int, to destinationIndex: Int) {
+        let count = group.children.count
+        guard sourceIndex != destinationIndex,
+              sourceIndex >= 0, sourceIndex < count,
+              destinationIndex >= 0, destinationIndex < count,
+              splitViewItems.count == count else { return }
+
+        // Update model: the proportion travels with its child
+        var g = group
+        let child = g.children.remove(at: sourceIndex)
+        g.children.insert(child, at: destinationIndex)
+        if g.proportions.count == count {
+            let proportion = g.proportions.remove(at: sourceIndex)
+            g.proportions.insert(proportion, at: destinationIndex)
+        }
+        self.group = g
+
+        // Re-insert the same item so the view controller keeps its identity
+        let item = splitViewItems[sourceIndex]
+        removeSplitViewItem(item)
+        insertSplitViewItem(item, at: destinationIndex)
+        for (i, sibling) in splitViewItems.enumerated() where i < g.proportions.count {
+            sibling.preferredThicknessFraction = g.proportions[i]
+        }
+    }
+
     /// Remove a child at the specified index (dock-specific, different from NSViewController)
     public func removeDockChild(at index: Int) {
         guard index >= 0 && index < group.children.count else { return }
