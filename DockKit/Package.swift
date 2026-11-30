@@ -7,12 +7,15 @@ let package = Package(
         .macOS(.v13)
     ],
     products: [
-        // Dynamic: always-on's app and its `panels` extension bundle share ONE
-        // copy of DockKit (a panel made in the bundle is docked by the app's
-        // manager), so the product is a dylib, shipped in the app's
-        // Contents/Frameworks (always-on docs/macos-extensions.plan.md §1.1).
+        // `DockKit` is automatic, so an app links it statically.
+        // `DockKitDynamic` is for hosts that share one copy between an app and
+        // its extension bundle (upstream's always-on use).
         .library(
             name: "DockKit",
+            targets: ["DockKit"]
+        ),
+        .library(
+            name: "DockKitDynamic",
             type: .dynamic,
             targets: ["DockKit"]
         )
