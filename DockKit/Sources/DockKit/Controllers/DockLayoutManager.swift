@@ -176,6 +176,7 @@ import AppKit
         // Restored, not cleared, at the end: an updateLayout nested in this
         // one (from a panel callback) must not end this one's quiet period
         let wasApplyingLayout = isApplyingLayout
+        if !wasApplyingLayout { focusBeforeUpdate = focusedPanelId }
         isApplyingLayout = true
         windows = reconciler.reconcileWindows(
             currentWindows: windows,
@@ -204,9 +205,12 @@ import AppKit
 
         // Notify delegate that layout changed (this covers any change the
         // windows reported meanwhile)
-        isApplyingLayout = wasApplyingLayout
         layoutChangePending = false
-        focusTracker.revalidate()
+        focusTracker.revalidate() // still applying: focus changes are held until now
+        isApplyingLayout = wasApplyingLayout
+        if !wasApplyingLayout, focusedPanelId != focusBeforeUpdate {
+            reportFocusChange(to: focusedPanelId, previous: focusBeforeUpdate)
+        }
         delegate?.layoutManagerDidChangeLayout(self)
         if hadWindows && windows.isEmpty {
             delegate?.layoutManagerDidCloseAllWindows(self)
@@ -353,8 +357,13 @@ import AppKit
         guard focusedPanelId == panelId else { return } // the delegate moved the focus on
         window.makeKeyAndOrderFront(nil)
         guard focusedPanelId == panelId else { return }
+        // Rule 7: the preferred responder takes the keyboard, or nobody does, so
+        // keys don't reach the previous panel's field.
+        let group = window.tabGroupControllers.first { $0.childPanels.contains { $0.id == panelId } }
         if let responder = panelProvider?(panelId)?.preferredFirstResponder, responder.acceptsFirstResponder {
             window.makeFirstResponder(responder)
+        } else if !(group?.holdsFirstResponder(window.firstResponder) ?? false) {
+            window.makeFirstResponder(nil)
         }
     }
 
@@ -363,11 +372,23 @@ import AppKit
         guard panelId != focusedPanelId else { return }
         let previous = focusedPanelId
         focusedPanelId = panelId
+        // Mid-update the windows and the layout are half built: updateLayout
+        // reports the net change once, when it is done.
+        guard !isApplyingLayout else { return }
+        reportFocusChange(to: panelId, previous: previous)
+    }
+
+    /// The focus at the start of the outermost `updateLayout` running now.
+    private var focusBeforeUpdate: UUID?
+
+    private func reportFocusChange(to panelId: UUID?, previous: UUID?) {
         // Notify before the delegate: it may move the focus again, and the
         // last notification must name the final focus.
         var info: [AnyHashable: Any] = [:]
         if let panelId = panelId { info["panelId"] = panelId }
         NotificationCenter.default.post(name: .dockFocusedPanelDidChange, object: self, userInfo: info)
+        // An observer redirected the focus: its own change was reported, this one is stale.
+        guard focusedPanelId == panelId else { return }
         delegate?.layoutManager(self, didChangeFocusedPanel: panelId, previous: previous)
     }
 

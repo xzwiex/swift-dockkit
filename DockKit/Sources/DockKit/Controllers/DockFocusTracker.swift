@@ -119,7 +119,16 @@ import AppKit
 
         guard let focused = manager.focusedPanelId else { return }
         if let window = window(holding: focused) {
-            lastFocused[window.windowId] = focused
+            // A panel reconciliation hid (moved in behind the active tab, or the
+            // tab order changed under the active index) cannot keep the focus:
+            // it moves to the group's active tab.
+            var target = focused
+            if let group = window.tabGroupControllers.first(where: { $0.childPanels.contains { $0.id == focused } }),
+               let active = group.activeChild?.id, active != focused {
+                target = active
+            }
+            lastFocused[window.windowId] = target
+            if target != focused { setFocus(target) }
             return
         }
         if let key = ownedWindow(keyWindowProvider()), manager.windows.contains(where: { $0 === key }) {

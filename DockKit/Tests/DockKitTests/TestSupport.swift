@@ -27,7 +27,11 @@ final class TestPanel: DockablePanel {
         detachCount += 1
         onWillDetach?()
     }
+    /// Runs inside panelDidDock (the reconciler calls it mid-update).
+    var onDidDock: (() -> Void)?
+
     func panelDidDock(at position: DockPosition) {
+        onDidDock?()
         if position == .floating { floatingDockCount += 1 }
     }
 

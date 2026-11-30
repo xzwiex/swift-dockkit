@@ -259,6 +259,168 @@ import AppKit
         XCTAssertEqual(manager.focusedPanelId, g1.activeChild?.id)
         XCTAssertNotNil(manager.focusedPanelId)
     }
+
+    // MARK: - Final fix wave
+
+    func testFocusPanelTakesTheKeyboardOutOfThePreviousPanel() {
+        let field = NSTextField(frame: NSRect(x: 5, y: 5, width: 80, height: 20))
+        b.panelViewController.view.addSubview(field)
+        XCTAssertTrue(w1.makeFirstResponder(field))
+        spin()
+        XCTAssertEqual(manager.focusedPanelId, b.panelId)
+        manager.focusPanel(c.panelId) // c is already active in G2 and shows a plain view
+        XCTAssertEqual(manager.focusedPanelId, c.panelId)
+        XCTAssertFalse((w1.firstResponder as? NSView)?.isDescendant(of: b.panelViewController.view) ?? false,
+                       "keystrokes would still go to the previous panel's field")
+    }
+
+    func testStaleQueuedFocusDoesNotReachAHiddenTab() {
+        let f = FieldPanel("f"), y = NoResponderPanel("y")
+        let provider = manager.panelProvider
+        manager.panelProvider = { id in id == f.panelId ? f : id == y.panelId ? y : provider?(id) }
+        manager.addPanel(f, to: w1.windowId, groupId: g1.panel.id, activate: false)
+        manager.addPanel(y, to: w1.windowId, groupId: g1.panel.id, activate: false)
+        // Live: a left-behind tab's field stays in the view tree, so only the stale-block guard keeps the keyboard out of it
+        g1.inactiveTabContent = .live
+        spin()
+        w1.makeFirstResponder(nil)
+        spin()
+        let fIndex = g1.childPanels.firstIndex { $0.id == f.panelId }!
+        g1.selectTab(at: fIndex)
+        g1.selectTab(at: g1.childPanels.firstIndex { $0.id == y.panelId }!) // y: no preferred responder; same run-loop turn
+        // Queued after the focus blocks of both selections, before the carousel settles and hides f's field.
+        // nonisolated(unsafe): the block runs on the main thread, as does the read after spin().
+        nonisolated(unsafe) var inLeftBehindField: Bool?
+        nonisolated(unsafe) let window = w1!
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                inLeftBehindField = (window.firstResponder as? NSView)?.isDescendant(of: f.field) ?? false
+            }
+        }
+        spin()
+        XCTAssertEqual(g1.activeChild?.id, y.panelId)
+        XCTAssertEqual(inLeftBehindField, false, "the queued focus of the tab left behind reached its field")
+    }
+
+    func testNotificationObserverRedirectingFocusLeavesTheDelegateWithTheFinalValue() {
+        // nonisolated(unsafe): the observer runs synchronously on the main thread that posted.
+        nonisolated(unsafe) let test = self
+        let token = NotificationCenter.default.addObserver(forName: .dockFocusedPanelDidChange, object: manager, queue: nil) { note in
+            let reported = note.userInfo?["panelId"] as? UUID
+            MainActor.assumeIsolated {
+                if reported == test.c.panelId { test.manager.focusPanel(test.a.panelId) }
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+        click(c)
+        XCTAssertEqual(manager.focusedPanelId, a.panelId)
+        XCTAssertEqual(delegate.focusChanges.last?.0, a.panelId, "the delegate must end on the final focus, not the stale one")
+        XCTAssertFalse(delegate.focusChanges.contains { $0.0 == c.panelId }, "the delegate heard of the stale value")
+    }
+
+    func testRevalidateMovesFocusOffAPanelReconciliationHid() {
+        g1.selectTab(at: 0)
+        spin()
+        click(a)
+        XCTAssertEqual(manager.focusedPanelId, a.panelId)
+        // [a, b] active 0 -> [b, a] active 0: a is still in the window but hidden
+        var layout = manager.getLayout()
+        func swapChildren(_ panel: inout Panel) {
+            guard case .group(var group) = panel.content else { return }
+            if panel.id == g1.panel.id { group.children.reverse() } else {
+                for i in group.children.indices { swapChildren(&group.children[i]) }
+            }
+            panel.content = .group(group)
+        }
+        for i in layout.panels.indices { swapChildren(&layout.panels[i]) }
+        manager.updateLayout(layout)
+        XCTAssertEqual(g1.activeChild?.id, b.panelId)
+        XCTAssertEqual(manager.focusedPanelId, b.panelId)
+        XCTAssertEqual(delegate.focusChanges.last?.0, b.panelId)
+    }
+
+    func testFocusedPanelMovedInactiveIntoAnotherGroupFocusesTheDestinationsActiveTab() {
+        click(c)
+        XCTAssertEqual(manager.focusedPanelId, c.panelId)
+        // c joins G1 behind b (G1's active tab is b); G2 is left empty
+        manager.updateLayout(manager.getLayout().movingChild(c.panelId, toGroupId: g1.panel.id, at: 2))
+        spin()
+        let dest = tabGroup(containing: c)
+        XCTAssertEqual(Set(dest?.childPanels.map(\.id) ?? []), [a.panelId, b.panelId, c.panelId])
+        XCTAssertNotEqual(dest?.activeChild?.id, c.panelId, "c should have joined as an inactive tab")
+        XCTAssertEqual(manager.focusedPanelId, dest?.activeChild?.id)
+    }
+
+    func testFocusedPanelMovedInactiveFromAGroupThatStaysFocusesTheDestinationsActiveTab() {
+        let e = makePanels("e")[0]
+        manager.addPanel(e, to: w1.windowId, groupId: g2.panel.id, activate: false)
+        spin()
+        click(c)
+        XCTAssertEqual(manager.focusedPanelId, c.panelId)
+        manager.updateLayout(manager.getLayout().movingChild(c.panelId, toGroupId: g1.panel.id, at: 2))
+        spin()
+        let dest = tabGroup(containing: c)
+        XCTAssertTrue(dest === g1)
+        XCTAssertEqual(dest?.activeChild?.id, b.panelId)
+        XCTAssertEqual(manager.focusedPanelId, b.panelId, "c was hidden by the move; the focus must follow the visible tab")
+    }
+
+    func testWindowDidBecomeKeyNotificationMovesFocus() {
+        let ps = makePanels("d", "e")
+        let w2 = openWindow(ps, slot: 4, active: 1)
+        spin()
+        manager.focusTracker.setFocus(nil)
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: w2)
+        XCTAssertEqual(manager.focusedPanelId, ps[1].panelId)
+    }
+
+    // MARK: - Focus during updateLayout
+
+    func testTearOffThroughUpdateLayoutReportsFocusOnceAfterReconcile() {
+        click(c)
+        delegate.focusChanges = []
+        let probe = FocusProbeDelegate()
+        manager.delegate = probe
+        // The new window becomes key while the update runs (rule 4, as on screen)
+        b.onDidDock = { [unowned self] in
+            if let window = self.b.window as? DockWindow, window !== self.w1 { self.manager.focusTracker.windowDidBecomeKey(window) }
+        }
+        // Move b into a new root window (a tear-off through the default delegate path)
+        let newWindow = Panel(content: .group(PanelGroup(children: [b.tab], activeIndex: 0, style: .tabs)), frame: CGRect(x: 300, y: 300, width: 400, height: 300))
+        var layout = manager.getLayout().removingChild(b.panelId)
+        layout.panels.append(newWindow)
+        manager.updateLayout(layout)
+        spin()
+        XCTAssertEqual(manager.focusedPanelId, b.panelId)
+        XCTAssertLessThanOrEqual(probe.reports.count, 1, "focus must be reported at most once per updateLayout")
+        for report in probe.reports {
+            XCTAssertTrue(report.windowListed, "the new window was not in manager.windows when focus was reported")
+            XCTAssertTrue(report.inLayout, "getLayout() did not show the focused panel when focus was reported")
+        }
+    }
+
+    func testUpdateLayoutWithNoNetFocusChangeReportsNothing() {
+        click(b)
+        let probe = FocusProbeDelegate()
+        manager.delegate = probe
+        // c is moved in behind b while b is focused; no net change in focus, so nothing is reported
+        manager.updateLayout(manager.getLayout().movingChild(c.panelId, toGroupId: g1.panel.id, at: 2))
+        spin()
+        XCTAssertEqual(manager.focusedPanelId, b.panelId)
+        XCTAssertEqual(probe.reports.count, 0)
+    }
+}
+
+/// Records, inside the focus callback, what the manager's windows and layout say.
+final class FocusProbeDelegate: DockLayoutManagerDelegate {
+    struct Report { let panelId: UUID?; let windowListed: Bool; let inLayout: Bool }
+    var reports: [Report] = []
+    func layoutManager(_ manager: DockLayoutManager, didChangeFocusedPanel panelId: UUID?, previous: UUID?) {
+        guard let panelId = panelId else { reports.append(Report(panelId: nil, windowListed: true, inLayout: true)); return }
+        let listed = manager.windows.contains { $0.containsPanel(panelId) }
+        let inLayout = manager.getLayout().panels.contains { $0.allContentIds().contains(panelId) }
+        reports.append(Report(panelId: panelId, windowListed: listed, inLayout: inLayout))
+    }
 }
 
 /// A panel whose preferred first responder is a text field.
@@ -284,4 +446,18 @@ final class RedirectDelegate: DockLayoutManagerDelegate {
     func layoutManager(_ manager: DockLayoutManager, didChangeFocusedPanel panelId: UUID?, previous: UUID?) {
         if panelId == from { manager.focusPanel(to) }
     }
+}
+
+/// A panel that wants no first responder.
+final class NoResponderPanel: DockablePanel {
+    let panelId = UUID()
+    let panelTitle: String
+    var panelIcon: NSImage? { nil }
+    lazy var panelViewController: NSViewController = {
+        let vc = NSViewController()
+        vc.view = NSView(frame: NSRect(x: 0, y: 0, width: 120, height: 80))
+        return vc
+    }()
+    var preferredFirstResponder: NSView? { nil }
+    init(_ title: String) { panelTitle = title }
 }

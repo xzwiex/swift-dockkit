@@ -593,7 +593,10 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
               let responder = dockablePanel.preferredFirstResponder else {
             return
         }
+        let panelId = activeChild.id
         DispatchQueue.main.async { [weak self] in
+            // The tab may have been switched away since: its field is hidden now.
+            guard self?.activeChild?.id == panelId else { return }
             // The window's focus is in another group: a tab change here must not take its keyboard.
             if let self = self, let dockWindow = window as? DockWindow, let manager = dockWindow.layoutManager,
                let last = manager.focusTracker.lastFocusedPanel(in: dockWindow),
