@@ -30,7 +30,7 @@ import AppKit
 ///     }
 /// }
 /// ```
-public protocol DockTabRenderer: AnyObject {
+@MainActor public protocol DockTabRenderer: AnyObject {
     /// Create a view for a single tab
     ///
     /// - Parameters:
@@ -83,7 +83,7 @@ public protocol DockTabRenderer: AnyObject {
 ///
 /// Tab views must conform to this protocol to integrate with DockKit's
 /// drag-and-drop and event handling system.
-public protocol DockTabView: NSView {
+@MainActor public protocol DockTabView: NSView {
     /// Called when the tab is selected (clicked)
     var onSelect: (() -> Void)? { get set }
 

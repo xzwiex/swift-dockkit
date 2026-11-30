@@ -5,7 +5,7 @@ import AppKit
 /// hierarchy and only diffing what actually changed — so identical panel
 /// trees degenerate to a no-op and hosted content (WKWebView, terminals)
 /// is never detached from its superview.
-public protocol DockStageReconcilable: AnyObject {
+@MainActor public protocol DockStageReconcilable: AnyObject {
     /// Apply `newPanel` to this VC without tearing down the view hierarchy.
     /// Preconditions: `newPanel.id == self.panel.id` and the panel's content
     /// shape is compatible with this VC's type. Callers upstream (e.g.

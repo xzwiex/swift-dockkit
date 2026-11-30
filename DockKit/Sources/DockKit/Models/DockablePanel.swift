@@ -1,7 +1,7 @@
 import AppKit
 
 /// Protocol for panels that can be docked in the docking system
-public protocol DockablePanel: AnyObject {
+@MainActor public protocol DockablePanel: AnyObject {
     /// Unique identifier for this panel instance
     var panelId: UUID { get }
 
@@ -63,7 +63,7 @@ public extension DockablePanel {
 }
 
 /// Positions where a panel can be docked
-public enum DockPosition: Equatable, Codable {
+public enum DockPosition: Equatable, Codable, Sendable {
     case left
     case right
     case top
@@ -73,7 +73,7 @@ public enum DockPosition: Equatable, Codable {
 }
 
 /// Direction for splitting a dock area
-public enum DockSplitDirection: String, Codable {
+public enum DockSplitDirection: String, Codable, Sendable {
     case left
     case right
     case top

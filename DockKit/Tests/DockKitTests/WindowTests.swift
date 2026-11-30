@@ -3,7 +3,7 @@ import AppKit
 @testable import DockKit
 
 /// Item 2, 5, 6: window identity, exact frames, panel provider at build time.
-final class WindowTests: DockKitTestCase {
+@MainActor final class WindowTests: DockKitTestCase {
     func testCreateWindowFrameIsExact() {
         let (a, b) = { let p = makePanels("A", "B"); return (p[0], p[1]) }()
         let requested = frame(slot: 1, size: NSSize(width: 733, height: 457))

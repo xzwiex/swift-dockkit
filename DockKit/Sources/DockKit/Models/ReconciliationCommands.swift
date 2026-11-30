@@ -21,7 +21,7 @@ import Foundation
 ///
 /// layoutManager.updateLayout(newLayout)
 /// ```
-public struct ReconciliationCommands {
+public struct ReconciliationCommands: Sendable {
     /// Panels that need to be created (new content panels with cargo)
     public let panelsToCreate: [PanelCreationCommand]
 
@@ -50,7 +50,7 @@ public struct ReconciliationCommands {
 // MARK: - Panel Creation Command
 
 /// Command to create a new panel
-public struct PanelCreationCommand {
+public struct PanelCreationCommand: Sendable {
     /// The panel ID
     public let panelId: UUID
 
@@ -94,7 +94,7 @@ public struct PanelCreationCommand {
 // MARK: - Panel Update Command
 
 /// Command to update an existing panel's cargo
-public struct PanelUpdateCommand {
+public struct PanelUpdateCommand: Sendable {
     /// The panel ID
     public let panelId: UUID
 

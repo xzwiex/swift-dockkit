@@ -6,7 +6,7 @@ import AppKit
 /// When a source carousel is at the edge of its positions and the user continues
 /// swiping in that direction, the gesture bubbles up to the next enclosing
 /// swipeable container, preserving interactive animation across the boundary.
-public protocol SwipeGestureDelegate: AnyObject {
+@MainActor public protocol SwipeGestureDelegate: AnyObject {
     /// Pass a scroll event up the hierarchy because the source is at its edge.
     /// - Parameters:
     ///   - event: The scroll wheel event
@@ -20,7 +20,7 @@ public protocol SwipeGestureDelegate: AnyObject {
 }
 
 /// Delegate for stage container events
-public protocol DockStageContainerViewDelegate: AnyObject {
+@MainActor public protocol DockStageContainerViewDelegate: AnyObject {
     /// Called immediately when a horizontal swipe gesture begins.
     /// Use this to pause expensive rendering (games, animations) during swipe.
     func stageContainerDidBeginSwipeGesture(_ container: DockStageContainerView)
@@ -134,7 +134,8 @@ public class DockStageContainerView: NSView {
     private var swipeOffset: CGFloat = 0
 
     /// Display link for spring animation
-    private var displayLink: CVDisplayLink?
+    // nonisolated(unsafe): mutated only on the main actor; `deinit` reads it when no other reference to the view exists.
+    nonisolated(unsafe) private var displayLink: CVDisplayLink?
 
     /// Spring animation state
     private var springState: SpringState?
@@ -213,13 +214,15 @@ public class DockStageContainerView: NSView {
     }
 
     /// Local event monitor for intercepting horizontal scroll gestures
-    private var scrollEventMonitor: Any?
+    // nonisolated(unsafe): only touched on the main actor, and by `deinit` when nothing else references the view.
+    nonisolated(unsafe) private var scrollEventMonitor: Any?
 
     /// Whether we're intercepting a horizontal gesture via event monitor
     private var isInterceptingHorizontalGesture = false
 
     deinit {
-        stopDisplayLink()
+        // CVDisplayLinkStop is thread-safe; `stopDisplayLink()` is main-actor isolated so it can't be called here.
+        if let link = displayLink { CVDisplayLinkStop(link) }
         if let monitor = scrollEventMonitor {
             NSEvent.removeMonitor(monitor)
         }
@@ -1050,7 +1053,8 @@ public class DockStageContainerView: NSView {
         let callback: CVDisplayLinkOutputCallback = { displayLink, inNow, inOutputTime, flagsIn, flagsOut, displayLinkContext in
             let container = Unmanaged<DockStageContainerView>.fromOpaque(displayLinkContext!).takeUnretainedValue()
 
-            DispatchQueue.main.async {
+            // Runs on the display link's thread: hop to the main actor.
+            Task { @MainActor in
                 container.updateSpringAnimation()
             }
 

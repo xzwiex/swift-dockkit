@@ -13,7 +13,8 @@ import AppKit
 final class DockTabGroupRootView: NSView {
     weak var controller: DockTabGroupViewController?
 
-    private var scrollEventMonitor: Any?
+    // nonisolated(unsafe): only touched on the main actor, and by `deinit` when nothing else references the view.
+    nonisolated(unsafe) private var scrollEventMonitor: Any?
     private var isInterceptingHorizontalGesture = false
 
     deinit {
@@ -140,7 +141,7 @@ final class DockTabGroupRootView: NSView {
 }
 
 /// Delegate for tab group events
-public protocol DockTabGroupViewControllerDelegate: AnyObject {
+@MainActor public protocol DockTabGroupViewControllerDelegate: AnyObject {
     func tabGroup(_ tabGroup: DockTabGroupViewController, didDetachPanel panelId: UUID, at screenPoint: NSPoint)
     func tabGroup(_ tabGroup: DockTabGroupViewController, didReceiveTab tabInfo: DockTabDragInfo, at index: Int)
     func tabGroup(_ tabGroup: DockTabGroupViewController, didClosePanel panelId: UUID)
@@ -294,7 +295,8 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
 
     /// Observers of key status and of the manager's focus, replaced (not added
     /// to) each time the view appears.
-    private var focusObservers: [NSObjectProtocol] = []
+    // nonisolated(unsafe): only touched on the main actor, and by `deinit` when nothing else references the controller.
+    nonisolated(unsafe) private var focusObservers: [NSObjectProtocol] = []
 
     /// The swipe carousel gesture engine.
     private let carousel = SwipeCarouselGesture()
@@ -393,7 +395,15 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
         for observer in focusObservers { NotificationCenter.default.removeObserver(observer) }
         NotificationCenter.default.removeObserver(self)
         // A bar left in a host's view would outlive its group.
-        if let bar = tabBar, isViewLoaded, bar.superview !== view { bar.removeFromSuperview() }
+        // AppKit deallocates view controllers on the main thread, so the main-thread branch is the normal one;
+        // `isolated deinit` needs a runtime newer than macOS 13, so the isolation is asserted only after checking the thread.
+        if Thread.isMainThread {
+            MainActor.assumeIsolated {
+                if let bar = tabBar, isViewLoaded, bar.superview !== view { bar.removeFromSuperview() }
+            }
+        }
+        // Off-main (not expected): `tabBar` and the view state are main-actor isolated and can't be read
+        // from here without asserting, so the bar is left to its host's own teardown.
     }
 
     /// The tab bar into its host, or back over the content.
@@ -605,18 +615,18 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
 
         firstResponderObservation = window.observe(\.firstResponder, options: [.new, .initial]) { [weak self] _, _ in
             DispatchQueue.main.async {
-                self?.updateFocusIndicator()
+                MainActor.assumeIsolated { self?.updateFocusIndicator() }
             }
         }
 
         let center = NotificationCenter.default
         for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
             focusObservers.append(center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
-                self?.updateFocusIndicator()
+                MainActor.assumeIsolated { self?.updateFocusIndicator() } // queue: .main
             })
         }
         focusObservers.append(center.addObserver(forName: .dockFocusedPanelDidChange, object: nil, queue: .main) { [weak self] _ in
-            self?.updateFocusIndicator()
+            MainActor.assumeIsolated { self?.updateFocusIndicator() } // queue: .main
         })
     }
 

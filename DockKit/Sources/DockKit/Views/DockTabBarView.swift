@@ -6,7 +6,7 @@ public extension NSPasteboard.PasteboardType {
 }
 
 /// Delegate for DockTabBarView events
-public protocol DockTabBarViewDelegate: AnyObject {
+@MainActor public protocol DockTabBarViewDelegate: AnyObject {
     func tabBar(_ tabBar: DockTabBarView, didSelectTabAt index: Int)
     func tabBar(_ tabBar: DockTabBarView, didCloseTabAt index: Int)
     func tabBar(_ tabBar: DockTabBarView, didReorderTabFrom fromIndex: Int, to toIndex: Int)
@@ -30,7 +30,7 @@ public final class AddActionButton: NSButton {
 }
 
 /// Information about a tab being dragged
-public struct DockTabDragInfo: Codable {
+public struct DockTabDragInfo: Codable, Sendable {
     public let tabId: UUID
     public let sourceGroupId: UUID
     public let title: String

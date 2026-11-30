@@ -3,7 +3,7 @@ import AppKit
 // MARK: - StageHostControllerDelegate
 
 /// Delegate for StageHostController events
-public protocol StageHostControllerDelegate: AnyObject {
+@MainActor public protocol StageHostControllerDelegate: AnyObject {
     /// Layout changed for a specific stage - rebuild that stage's view
     func controller(_ controller: StageHostController, didUpdateLayout layout: Panel, forStageAt index: Int)
 
@@ -25,7 +25,7 @@ public protocol StageHostControllerDelegate: AnyObject {
 /// The controller operates on a `Panel` whose content is `.group(PanelGroup)` with `style: .stages`.
 /// Each child of that group is a "stage" — itself a Panel (typically with `.group` content representing
 /// the stage's layout tree).
-public class StageHostController {
+@MainActor public class StageHostController {
 
     // MARK: - State
 

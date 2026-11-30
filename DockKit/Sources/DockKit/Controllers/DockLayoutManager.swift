@@ -2,7 +2,7 @@ import AppKit
 
 /// Central coordinator for all dock windows and panels
 /// This is NOT a view controller - it manages windows but is not tied to any specific window
-public class DockLayoutManager: DockWindowDelegate {
+@MainActor public class DockLayoutManager: DockWindowDelegate {
 
     // MARK: - Public Properties
 
@@ -247,8 +247,19 @@ public class DockLayoutManager: DockWindowDelegate {
             let observer = NotificationCenter.default.addObserver(
                 forName: NSWindow.didEnterFullScreenNotification, object: window, queue: nil
             ) { [weak self, weak window] _ in
-                guard let self = self, let window = window else { return }
-                self.finishFullScreen(window)
+                // queue: nil, so the block runs on the posting thread. AppKit posts this on the main
+                // thread, where it stays synchronous (as before); from anywhere else, hop.
+                if Thread.isMainThread {
+                    MainActor.assumeIsolated {
+                        guard let self = self, let window = window else { return }
+                        self.finishFullScreen(window)
+                    }
+                } else {
+                    Task { @MainActor [weak self, weak window] in
+                        guard let self = self, let window = window else { return }
+                        self.finishFullScreen(window)
+                    }
+                }
             }
             fullScreenInFlight = (window, observer)
             toggleFullScreen(window)
@@ -564,7 +575,7 @@ public class DockLayoutManager: DockWindowDelegate {
 /// via the reactive layout model. Default implementations apply the change directly, which
 /// is suitable for demos and simple apps. In production, the delegate typically routes
 /// through an external controller (e.g. a governor) that decides and sends back a new layout.
-public protocol DockLayoutManagerDelegate: AnyObject {
+@MainActor public protocol DockLayoutManagerDelegate: AnyObject {
     /// Called when all windows have been closed. Default: nothing (a
     /// menu-bar app keeps running with no windows).
     func layoutManagerDidCloseAllWindows(_ manager: DockLayoutManager)
@@ -771,7 +782,7 @@ extension DockLayoutManager {
 // MARK: - LayoutMismatch (for verifyLayout)
 
 /// Represents a mismatch between expected layout and actual view state
-public struct LayoutMismatch {
+public struct LayoutMismatch: Sendable {
     /// Path to the mismatched element (e.g., "panels[0].group.children[1].children[0]")
     public let path: String
 
@@ -784,7 +795,7 @@ public struct LayoutMismatch {
     /// Severity of the mismatch
     public let severity: Severity
 
-    public enum Severity {
+    public enum Severity: Sendable {
         case error    // Structure mismatch (wrong IDs, missing nodes)
         case warning  // Value mismatch within tolerance (proportions off by small amount)
     }

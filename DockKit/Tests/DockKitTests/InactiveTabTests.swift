@@ -2,7 +2,7 @@ import XCTest
 import AppKit
 @testable import DockKit
 
-final class InactiveTabTests: DockKitTestCase {
+@MainActor final class InactiveTabTests: DockKitTestCase {
     private var abc: [TestPanel] = []
     private var window: DockWindow!
     private var group: DockTabGroupViewController!
@@ -85,11 +85,16 @@ final class InactiveTabTests: DockKitTestCase {
 
     func testLayoutInsideCommitCallbackKeepsOutgoingTabShownDuringAnimation() {
         open()
+        // nonisolated(unsafe): the observer runs synchronously on the main thread, where the test uses `group` too.
+        nonisolated(unsafe) let group = self.group!
         let observer = NotificationCenter.default.addObserver(
-            forName: .dockActiveTabDidChange, object: group, queue: nil) { [unowned self] _ in
-            self.group.view.needsLayout = true
-            self.group.view.layoutSubtreeIfNeeded()
-            self.group.viewDidLayout()
+            forName: .dockActiveTabDidChange, object: group, queue: nil) { _ in
+            // Posted synchronously on the main thread by selectTab.
+            MainActor.assumeIsolated {
+                group.view.needsLayout = true
+                group.view.layoutSubtreeIfNeeded()
+                group.viewDidLayout()
+            }
         }
         defer { NotificationCenter.default.removeObserver(observer) }
         group.selectTab(at: 2)

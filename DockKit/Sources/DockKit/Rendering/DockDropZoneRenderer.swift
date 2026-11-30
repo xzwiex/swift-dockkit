@@ -39,7 +39,7 @@ import AppKit
 ///     }
 /// }
 /// ```
-public protocol DockDropZoneRenderer: AnyObject {
+@MainActor public protocol DockDropZoneRenderer: AnyObject {
     /// Background color for the entire overlay view
     ///
     /// This tints the drop target area to indicate it can receive drops.

@@ -1,7 +1,7 @@
 import AppKit
 
 /// Drop zones for the overlay
-public enum DockDropZone {
+public enum DockDropZone: Sendable {
     case center   // Add as tab
     case left     // Split left
     case right    // Split right
@@ -10,7 +10,7 @@ public enum DockDropZone {
 }
 
 /// Delegate for drop overlay events
-public protocol DockDropOverlayViewDelegate: AnyObject {
+@MainActor public protocol DockDropOverlayViewDelegate: AnyObject {
     func dropOverlay(_ overlay: DockDropOverlayView, didSelectZone zone: DockDropZone, withTab tabInfo: DockTabDragInfo)
 }
 

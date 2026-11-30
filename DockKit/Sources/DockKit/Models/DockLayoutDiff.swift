@@ -4,7 +4,7 @@ import Foundation
 
 /// Represents the difference between two DockLayout states
 /// Used to determine minimal view hierarchy changes needed
-public struct DockLayoutDiff {
+public struct DockLayoutDiff: Sendable {
     /// Root panels that were added
     public var addedPanelIds: Set<UUID>
 
@@ -41,7 +41,7 @@ public struct DockLayoutDiff {
 // MARK: - Panel Modification
 
 /// Describes changes to a specific root panel
-public struct PanelModification {
+public struct PanelModification: Sendable {
     public let panelId: UUID
 
     /// Frame change details (if changed)
@@ -74,7 +74,7 @@ public struct PanelModification {
 // MARK: - Node Changes
 
 /// Changes to the panel tree within a root panel
-public struct NodeChanges {
+public struct NodeChanges: Sendable {
     /// Panel IDs that were removed from the tree
     public var removedPanelIds: Set<UUID>
 
@@ -105,7 +105,7 @@ public struct NodeChanges {
 // MARK: - Node Modification
 
 /// Describes changes to a specific panel node
-public struct NodeModification {
+public struct NodeModification: Sendable {
     public let panelId: UUID
 
     /// For split groups: proportions changed
@@ -163,7 +163,7 @@ public struct NodeModification {
 // MARK: - Child Changes
 
 /// Detailed changes to children within a group
-public struct ChildChanges {
+public struct ChildChanges: Sendable {
     /// Child IDs that were added to this group
     public var addedChildIds: [UUID]
 
@@ -193,7 +193,7 @@ public struct ChildChanges {
 // MARK: - Child Move
 
 /// Describes a panel moving between groups
-public struct ChildMove {
+public struct ChildMove: Sendable {
     public let childId: UUID
 
     /// Source root panel (nil if from external source)

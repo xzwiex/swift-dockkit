@@ -53,7 +53,7 @@ public class DockSplitView: NSSplitView {
 }
 
 /// Delegate for split view events
-public protocol DockSplitViewControllerDelegate: AnyObject {
+@MainActor public protocol DockSplitViewControllerDelegate: AnyObject {
     func splitViewController(_ controller: DockSplitViewController, didUpdateProportions proportions: [CGFloat])
     func splitViewController(_ controller: DockSplitViewController, childDidBecomeEmpty index: Int)
 }

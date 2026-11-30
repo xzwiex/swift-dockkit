@@ -8,7 +8,7 @@ import AppKit
 /// 2. Split/TabGroup containers CAN be recreated when needed
 /// 3. View controllers are reused when IDs match
 /// 4. Changes are applied in safe order: detach first, then attach
-public class DockLayoutReconciler {
+@MainActor public class DockLayoutReconciler {
 
     // MARK: - Dependencies
 

@@ -5,7 +5,7 @@ import AppKit
 /// All `didRequest*` methods are **proposals**: DockKit detects a user gesture and asks the
 /// delegate what to do. Default implementations apply the change directly, which is suitable
 /// for demos. In production, the delegate routes through an external controller.
-public protocol DockStageHostWindowDelegate: AnyObject {
+@MainActor public protocol DockStageHostWindowDelegate: AnyObject {
     /// Called when the window is closed
     func stageHostWindow(_ window: DockStageHostWindow, didClose: Void)
 

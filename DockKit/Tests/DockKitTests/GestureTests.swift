@@ -4,7 +4,7 @@ import AppKit
 
 /// Items 1, 3, 4: each gesture through the path the UI takes, with DockKit's
 /// default delegate behaviour. Each must land in getLayout() and notify.
-final class GestureTests: DockKitTestCase {
+@MainActor final class GestureTests: DockKitTestCase {
     /// Stand-in for the tab bar that raised the event (the handlers ignore it).
     private let tabBar = DockTabBarView()
 

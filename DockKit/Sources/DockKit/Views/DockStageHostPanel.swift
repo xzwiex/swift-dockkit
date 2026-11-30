@@ -6,7 +6,7 @@ import AppKit
 /// This enables recursive nesting of stage hosts - each level can have multiple
 /// stages with their own layouts, and swipe gestures bubble up the hierarchy
 /// when at the edge of a nested host's stages.
-public class DockStageHostPanel: DockablePanel {
+@MainActor public class DockStageHostPanel: DockablePanel {
 
     // MARK: - Properties
 

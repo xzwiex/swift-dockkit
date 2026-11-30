@@ -4,7 +4,7 @@ import AppKit
 ///
 /// All `didRequest*` methods are **proposals**: DockKit detects a user gesture and asks the
 /// delegate what to do. Default implementations apply the change directly.
-public protocol DockStageHostViewDelegate: AnyObject {
+@MainActor public protocol DockStageHostViewDelegate: AnyObject {
     /// Called when the active stage changes
     func stageHostView(_ view: DockStageHostView, didSwitchToStageAt index: Int)
 

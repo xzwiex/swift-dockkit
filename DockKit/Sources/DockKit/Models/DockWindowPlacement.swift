@@ -1,7 +1,7 @@
 import AppKit
 
 /// A screen as the placement rules see it (plain values, so they test without displays).
-public struct DockScreenInfo: Equatable {
+public struct DockScreenInfo: Equatable, Sendable {
     public var id: String?
     public var frame: CGRect
     public var visibleFrame: CGRect
@@ -66,7 +66,7 @@ public enum DockWindowPlacement {
 
     /// The display's UUID, which survives reboots and reconnects (unlike its
     /// `CGDirectDisplayID` alone).
-    public static func identifier(for screen: NSScreen) -> String? {
+    @MainActor public static func identifier(for screen: NSScreen) -> String? {
         guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else {
             return nil
         }
@@ -78,7 +78,7 @@ public enum DockWindowPlacement {
     }
 
     /// The attached screens, primary first.
-    public static func liveScreens() -> [DockScreenInfo] {
+    @MainActor public static func liveScreens() -> [DockScreenInfo] {
         NSScreen.screens.map {
             DockScreenInfo(id: identifier(for: $0), frame: $0.frame, visibleFrame: $0.visibleFrame)
         }

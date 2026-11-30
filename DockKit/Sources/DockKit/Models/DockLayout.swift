@@ -3,7 +3,7 @@ import Foundation
 // MARK: - Panel Group Style
 
 /// How a panel group presents its children
-public enum PanelGroupStyle: String, Codable, CaseIterable {
+public enum PanelGroupStyle: String, Codable, CaseIterable, Sendable {
     case tabs           // Standard tab bar, one child visible at a time
     case thumbnails     // Thumbnail previews, one child visible at a time
     case stages         // Stage-switching with animations, one child visible at a time
@@ -12,7 +12,7 @@ public enum PanelGroupStyle: String, Codable, CaseIterable {
 
 /// How a group's header/indicator chrome is rendered
 /// Separate from PanelGroupStyle so stages can use thumbnail previews in their header
-public enum PanelHeaderStyle: String, Codable {
+public enum PanelHeaderStyle: String, Codable, Sendable {
     case tabs           // Text tab buttons (default for .tabs and .stages styles)
     case thumbnails     // Thumbnail preview images (default for .thumbnails style)
 }
@@ -20,7 +20,7 @@ public enum PanelHeaderStyle: String, Codable {
 // MARK: - Split Axis
 
 /// Axis for split orientation
-public enum SplitAxis: String, Codable {
+public enum SplitAxis: String, Codable, Sendable {
     case horizontal     // Children arranged left-to-right
     case vertical       // Children arranged top-to-bottom
 }
@@ -28,7 +28,7 @@ public enum SplitAxis: String, Codable {
 // MARK: - Panel Content
 
 /// What a panel contains — either leaf content or a group of sub-panels
-public enum PanelContent: Codable, Equatable {
+public enum PanelContent: Codable, Equatable, Sendable {
     case content                    // Leaf — actual view (resolved via panelProvider at runtime)
     case group(PanelGroup)          // Container — N sub-panels with layout mode and style
 
@@ -72,7 +72,7 @@ public enum PanelContent: Codable, Equatable {
 /// Multiple add actions enable choosing different panel types to add — each
 /// button has its own icon and stable identifier, and the host app's
 /// delegate receives the identifier so it knows which one was pressed.
-public struct PanelAddAction: Codable, Equatable {
+public struct PanelAddAction: Codable, Equatable, Sendable {
     /// Stable identifier the host app uses to dispatch on which button was pressed.
     public let id: String
 
@@ -93,7 +93,7 @@ public struct PanelAddAction: Codable, Equatable {
 
 /// A group of sub-panels with layout attributes
 /// All attributes are preserved regardless of current style, enabling reversible style switches
-public struct PanelGroup: Codable, Equatable {
+public struct PanelGroup: Codable, Equatable, Sendable {
     public var children: [Panel]
 
     /// Which child is selected (used by tabs/thumbnails/stages styles)
@@ -184,7 +184,7 @@ public struct PanelGroup: Codable, Equatable {
 /// The universal layout unit in DockKit
 /// Everything is a Panel — windows, tabs, stages, split panes, leaf content.
 /// Behavioral differences are controlled by attributes, not types.
-public struct Panel: Codable, Identifiable, Equatable {
+public struct Panel: Codable, Identifiable, Equatable, Sendable {
     public let id: UUID
     public var title: String?
     public var iconName: String?
@@ -249,7 +249,7 @@ public struct Panel: Codable, Identifiable, Equatable {
 
 /// The top-level layout state
 /// Contains all root panels (typically those with isTopLevelWindow == true)
-public struct DockLayout: Codable, Equatable {
+public struct DockLayout: Codable, Equatable, Sendable {
     public var version: Int = 2
     public var panels: [Panel]
 

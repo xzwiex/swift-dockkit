@@ -4,11 +4,13 @@ import Foundation
 /// reconciliation work. Off by default — flip `enabled` at host startup
 /// to begin recording. Bumps are no-ops when disabled.
 public enum DockDiagnostics {
-    public static var enabled: Bool = false
+    /// Read from any thread by `bump`; hosts set it once at startup before work begins.
+    nonisolated(unsafe) public static var enabled: Bool = false
     public static let counters = DockDiagnosticsCounters()
 }
 
-public final class DockDiagnosticsCounters {
+// @unchecked Sendable: every mutable field (counts, displayOrder) is only touched while holding `lock`.
+public final class DockDiagnosticsCounters: @unchecked Sendable {
     public static let updatedNotification = Notification.Name("DockDiagnosticsCountersUpdated")
 
     private let lock = NSLock()

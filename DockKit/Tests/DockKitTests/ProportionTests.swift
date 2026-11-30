@@ -2,7 +2,7 @@ import XCTest
 import AppKit
 @testable import DockKit
 
-final class ProportionTests: DockKitTestCase {
+@MainActor final class ProportionTests: DockKitTestCase {
     private func tabs(_ p: TestPanel) -> Panel {
         Panel(content: .group(PanelGroup(children: [p.tab], style: .tabs)))
     }

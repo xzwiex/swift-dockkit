@@ -7,7 +7,7 @@ enum CustomRendererStyle: Int {
     case polished = 1
 }
 
-class AppDelegate: NSObject, NSApplicationDelegate {
+@MainActor class AppDelegate: NSObject, NSApplicationDelegate {
 
     var mainWindow: NSWindow?
     var dockWindow: DockStageHostWindow?

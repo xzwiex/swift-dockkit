@@ -31,7 +31,7 @@ import AppKit
 ///     }
 /// }
 /// ```
-public protocol DockStageRenderer: AnyObject {
+@MainActor public protocol DockStageRenderer: AnyObject {
     /// Create a view for a stage indicator
     ///
     /// - Parameters:
@@ -81,7 +81,7 @@ public protocol DockStageRenderer: AnyObject {
 ///
 /// Stage views must conform to this protocol to integrate with DockKit's
 /// click and interaction handling.
-public protocol DockStageView: NSView {
+@MainActor public protocol DockStageView: NSView {
     /// Called when the stage indicator is clicked
     /// The parameter is the stage index
     var onSelect: ((Int) -> Void)? { get set }

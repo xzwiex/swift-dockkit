@@ -1,7 +1,7 @@
 import AppKit
 
 /// Delegate for dock window events
-public protocol DockWindowDelegate: AnyObject {
+@MainActor public protocol DockWindowDelegate: AnyObject {
     func dockWindow(_ window: DockWindow, didClose: Void)
     func dockWindow(_ window: DockWindow, didReceiveTab tabInfo: DockTabDragInfo, in tabGroup: DockTabGroupViewController, at index: Int)
     func dockWindow(_ window: DockWindow, wantsToDetachPanelId panelId: UUID, at screenPoint: NSPoint)

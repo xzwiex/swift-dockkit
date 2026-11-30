@@ -3,7 +3,7 @@ import Foundation
 // MARK: - Log Level
 
 /// Log level for console entries
-public enum LogLevel: String {
+public enum LogLevel: String, Sendable {
     case log = "log"
     case warn = "warn"
     case error = "error"
@@ -12,7 +12,7 @@ public enum LogLevel: String {
 // MARK: - Console Log Entry
 
 /// A single console log entry
-public struct ConsoleLogEntry: Identifiable {
+public struct ConsoleLogEntry: Identifiable, Sendable {
     public let id = UUID()
     public let level: LogLevel
     public let message: String

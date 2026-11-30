@@ -22,18 +22,30 @@ private final class BareTab: NSView, DockTabView {
 }
 
 /// A container's tab bar in a view of the host's, its renderer per container.
-final class TabBarHostTests: XCTestCase {
+@MainActor final class TabBarHostTests: XCTestCase {
     private var window: NSWindow!
     private var panels: [UUID: TestPanel] = [:]
 
-    override func setUpWithError() throws {
+    // XCTest's setUp/tearDown are nonisolated and run on the main thread, so assert the isolation.
+    nonisolated override func setUpWithError() throws {
+        // nonisolated(unsafe): XCTest calls this on the main thread, the isolation the closure asserts.
+        nonisolated(unsafe) let test = self
+        try MainActor.assumeIsolated { try test.mainActorSetUp() }
+    }
+
+    nonisolated override func tearDown() {
+        nonisolated(unsafe) let test = self
+        MainActor.assumeIsolated { test.mainActorTearDown() }
+    }
+
+    private func mainActorSetUp() throws {
         _ = NSApplication.shared
         guard NSScreen.main != nil else { throw XCTSkip("needs a screen") }
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
     }
 
-    override func tearDown() {
+    private func mainActorTearDown() {
         DockKit.customTabRenderer = nil
         window?.close()
         window = nil

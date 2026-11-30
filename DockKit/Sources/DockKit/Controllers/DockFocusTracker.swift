@@ -17,11 +17,12 @@ import AppKit
 /// 6. A panel moved between groups or windows keeps the focus.
 /// 7. Keyboard focus follows rule 1: the panel's preferred first responder
 ///    takes it, or nobody does, so keys don't reach the previous panel.
-final class DockFocusTracker {
+@MainActor final class DockFocusTracker {
     weak var manager: DockLayoutManager?
 
-    private var mouseMonitor: Any?
-    private var notificationObservers: [NSObjectProtocol] = []
+    // nonisolated(unsafe): both tokens are only touched on the main actor, and by `deinit` when nothing else references the tracker.
+    nonisolated(unsafe) private var mouseMonitor: Any?
+    nonisolated(unsafe) private var notificationObservers: [NSObjectProtocol] = []
     private var responderObservations: [ObjectIdentifier: NSKeyValueObservation] = [:]
     /// The panel last focused in each window, by window id.
     private var lastFocused: [UUID: UUID] = [:]
@@ -46,12 +47,15 @@ final class DockFocusTracker {
         notificationObservers.append(center.addObserver(
             forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main
         ) { [weak self] note in
-            if let window = note.object as? NSWindow { self?.windowDidBecomeKey(window) }
+            // Cast outside: `Notification` is not Sendable, the window is.
+            guard let window = note.object as? NSWindow else { return }
+            MainActor.assumeIsolated { self?.windowDidBecomeKey(window) } // queue: .main
         })
         notificationObservers.append(center.addObserver(
             forName: .dockActiveTabDidChange, object: nil, queue: .main
         ) { [weak self] note in
-            if let group = note.object as? DockTabGroupViewController { self?.activeTabDidChange(in: group) }
+            guard let group = note.object as? DockTabGroupViewController else { return }
+            MainActor.assumeIsolated { self?.activeTabDidChange(in: group) } // queue: .main
         })
     }
 
@@ -65,8 +69,11 @@ final class DockFocusTracker {
     /// Start watching a window the manager owns (rule 2).
     func attach(_ window: DockWindow) {
         responderObservations[ObjectIdentifier(window)] = window.observe(\.firstResponder, options: [.new]) { [weak self, weak window] _, _ in
-            guard let self = self, let window = window else { return }
-            self.firstResponderDidChange(in: window)
+            // KVO fires synchronously on the thread that changed the first responder: AppKit's main thread.
+            MainActor.assumeIsolated {
+                guard let self = self, let window = window else { return }
+                self.firstResponderDidChange(in: window)
+            }
         }
     }
 

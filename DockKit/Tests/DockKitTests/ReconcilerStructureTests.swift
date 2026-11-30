@@ -2,7 +2,7 @@ import XCTest
 import AppKit
 @testable import DockKit
 
-final class ReconcilerStructureTests: DockKitTestCase {
+@MainActor final class ReconcilerStructureTests: DockKitTestCase {
     private func tabs(_ p: [TestPanel], active: Int = 0) -> Panel {
         Panel(content: .group(PanelGroup(children: p.map(\.tab), activeIndex: active, style: .tabs)))
     }

@@ -2,14 +2,20 @@ import XCTest
 import AppKit
 @testable import DockKit
 
-final class FocusTests: DockKitTestCase {
+@MainActor final class FocusTests: DockKitTestCase {
     var a: TestPanel!, b: TestPanel!, c: TestPanel!
     var w1: DockWindow!
     var g1: DockTabGroupViewController!, g2: DockTabGroupViewController!
 
     /// W1: split[ G1 tabs[a, b] active b, G2 tabs[c] ]
-    override func setUpWithError() throws {
+    nonisolated override func setUpWithError() throws {
         try super.setUpWithError()
+        // nonisolated(unsafe): XCTest calls this on the main thread, the isolation the closure asserts.
+        nonisolated(unsafe) let test = self
+        MainActor.assumeIsolated { test.openFirstWindow() }
+    }
+
+    private func openFirstWindow() {
         let ps = makePanels("a", "b", "c")
         a = ps[0]; b = ps[1]; c = ps[2]
         let g1Panel = Panel(content: .group(PanelGroup(children: [a.tab, b.tab], activeIndex: 1, style: .tabs)))
@@ -222,7 +228,8 @@ final class FocusTests: DockKitTestCase {
         w1.makeFirstResponder(nil)
         let redirect = RedirectDelegate(from: c.panelId, to: f.panelId)
         manager.delegate = redirect
-        var notified: [UUID?] = []
+        // nonisolated(unsafe): the observer runs synchronously on the main thread (posted there), the same thread that reads it.
+        nonisolated(unsafe) var notified: [UUID?] = []
         let token = NotificationCenter.default.addObserver(forName: .dockFocusedPanelDidChange, object: manager, queue: nil) {
             notified.append($0.userInfo?["panelId"] as? UUID)
         }

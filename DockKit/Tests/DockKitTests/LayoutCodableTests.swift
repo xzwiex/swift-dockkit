@@ -1,7 +1,7 @@
 import XCTest
 @testable import DockKit
 
-final class LayoutCodableTests: XCTestCase {
+@MainActor final class LayoutCodableTests: XCTestCase {
     /// Two windows: a split (tabs | thumbnails) on one screen, full screen;
     /// a tab group on another. Cargo of every JSON shape.
     private func sampleLayout() -> DockLayout {

@@ -1,7 +1,7 @@
 import AppKit
 import DockKit
 
-class AppDelegate: NSObject, NSApplicationDelegate {
+@MainActor class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var stageWindow: DockStageHostWindow?
     private var panelRegistry: [UUID: any DockablePanel] = [:]

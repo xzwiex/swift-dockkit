@@ -14,7 +14,7 @@ import AppKit
 ///
 /// Host callbacks report gesture start/end, indicator target during the gesture,
 /// and the committed position switch.
-public final class SwipeCarouselGesture {
+@MainActor public final class SwipeCarouselGesture {
 
     // MARK: - Host-supplied
 
@@ -84,12 +84,14 @@ public final class SwipeCarouselGesture {
         var target: CGFloat
     }
     private var springState: SpringState?
-    private var displayLink: CVDisplayLink?
+    // nonisolated(unsafe): mutated only on the main actor; `deinit` reads it when no other reference to the gesture exists, so nothing can race.
+    nonisolated(unsafe) private var displayLink: CVDisplayLink?
 
     public init() {}
 
     deinit {
-        stopDisplayLink()
+        // CVDisplayLinkStop is thread-safe; `stopDisplayLink()` is main-actor isolated so it can't be called here.
+        if let link = displayLink { CVDisplayLinkStop(link) }
     }
 
     // MARK: - Layout
@@ -399,7 +401,8 @@ public final class SwipeCarouselGesture {
         guard let link = link else { return }
         let callback: CVDisplayLinkOutputCallback = { _, _, _, _, _, ctx in
             let engine = Unmanaged<SwipeCarouselGesture>.fromOpaque(ctx!).takeUnretainedValue()
-            DispatchQueue.main.async { engine.tickSpring() }
+            // Runs on the display link's thread: hop to the main actor for the tick.
+            Task { @MainActor in engine.tickSpring() }
             return kCVReturnSuccess
         }
         CVDisplayLinkSetOutputCallback(link, callback, Unmanaged.passUnretained(self).toOpaque())

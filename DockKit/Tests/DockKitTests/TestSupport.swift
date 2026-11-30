@@ -70,12 +70,25 @@ final class RefusingDelegate: DockLayoutManagerDelegate {
     }
 }
 
-class DockKitTestCase: XCTestCase {
+@MainActor class DockKitTestCase: XCTestCase {
     var manager: DockLayoutManager!
     var delegate: RecordingDelegate!
     var panels: [UUID: TestPanel] = [:]
 
-    override func setUpWithError() throws {
+    // XCTest's setUp/tearDown are nonisolated and run on the main thread, so assert the isolation and
+    // forward to main-actor methods. (An async setUp would yield the run loop and reorder pending work.)
+    nonisolated override func setUpWithError() throws {
+        // nonisolated(unsafe): XCTest calls this on the main thread, the isolation the closure asserts.
+        nonisolated(unsafe) let test = self
+        try MainActor.assumeIsolated { try test.mainActorSetUp() }
+    }
+
+    nonisolated override func tearDown() {
+        nonisolated(unsafe) let test = self
+        MainActor.assumeIsolated { test.mainActorTearDown() }
+    }
+
+    private func mainActorSetUp() throws {
         _ = NSApplication.shared
         guard NSScreen.main != nil else { throw XCTSkip("needs a screen") }
         manager = DockLayoutManager()
@@ -84,7 +97,7 @@ class DockKitTestCase: XCTestCase {
         manager.panelProvider = { [unowned self] id in self.panels[id] }
     }
 
-    override func tearDown() {
+    private func mainActorTearDown() {
         for window in manager?.windows ?? [] { window.close() }
         spin()
         manager = nil

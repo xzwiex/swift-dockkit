@@ -1,7 +1,7 @@
 import AppKit
 
 /// Delegate for stage header events
-public protocol DockStageHeaderViewDelegate: AnyObject {
+@MainActor public protocol DockStageHeaderViewDelegate: AnyObject {
     /// Called when user clicks a stage to switch to it
     func stageHeader(_ header: DockStageHeaderView, didSelectStageAt index: Int)
 
@@ -263,7 +263,8 @@ public class DockStageHeaderView: NSView {
 
     // MARK: - Window Dragging
 
-    private var eventMonitor: Any?
+    // nonisolated(unsafe): the token is only touched on the main actor, and by `deinit` when nothing else references the view.
+    nonisolated(unsafe) private var eventMonitor: Any?
     private var dragStartLocation: NSPoint?
 
     /// Title bar height to exclude from drag area (windowed mode only)

@@ -15,7 +15,7 @@ import AppKit
 /// // Then set display mode to .custom on stage host windows
 /// stageHostWindow.displayMode = .custom
 /// ```
-public enum DockKit {
+@MainActor public enum DockKit {
     /// Custom tab renderer for tab bars
     /// When set, windows with `.custom` display mode will use this renderer for tabs.
     /// If nil and `.custom` mode is selected, falls back to `.tabs` mode.
@@ -39,7 +39,7 @@ public enum DockKit {
 // StageDisplayMode and TabGroupDisplayMode are replaced by PanelGroupStyle in DockLayout.swift
 
 /// How a tab group keeps the content of its inactive tabs.
-public enum DockInactiveTabContent: Equatable {
+public enum DockInactiveTabContent: Equatable, Sendable {
     /// Every tab's wrapper stays visible in the clipped strip (upstream behaviour).
     case live
     /// Inactive wrappers are hidden; view controllers stay children of the group.

@@ -4,7 +4,7 @@ import AppKit
 
 /// Window placement: a restored frame is moved onto a live screen when its
 /// display is gone or it is unreachable. Pure geometry, no windows.
-final class WindowPlacementTests: XCTestCase {
+@MainActor final class WindowPlacementTests: XCTestCase {
     let primary = DockScreenInfo(
         id: "P",
         frame: CGRect(x: 0, y: 0, width: 1728, height: 1117),

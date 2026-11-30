@@ -3,7 +3,7 @@ import AppKit
 /// Verifies that a DockLayout matches the actual macOS view hierarchy
 /// Used for testing and debugging to ensure the JSON source of truth
 /// accurately reflects the rendered state
-public class DockLayoutVerifier {
+@MainActor public class DockLayoutVerifier {
 
     // MARK: - Public API
 

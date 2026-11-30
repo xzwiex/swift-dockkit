@@ -5,7 +5,7 @@ import AppKit
 /// The M1 gate (always-on docs/desktop.plan.md): a desktop with no main
 /// window, worked by hand through DockKit's defaults, survives a save and a
 /// reload with nothing lost.
-final class DesktopGateTests: DockKitTestCase {
+@MainActor final class DesktopGateTests: DockKitTestCase {
     private let tabBar = DockTabBarView()
 
     func testDesktopSurvivesSaveAndReload() throws {
@@ -76,7 +76,7 @@ final class DesktopGateTests: DockKitTestCase {
 }
 
 /// The stage-host path (DockStageHostWindow) shares the tab group; it still shows its panels.
-final class StageHostSmokeTests: DockKitTestCase {
+@MainActor final class StageHostSmokeTests: DockKitTestCase {
     func testStageHostWindowShowsItsPanels() throws {
         let p = makePanels("A", "B")
         let stage = Panel(title: "One", content: .group(PanelGroup(children: p.map(\.tab), activeIndex: 1, style: .tabs)))
