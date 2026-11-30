@@ -171,7 +171,10 @@ import AppKit
             processDelta(event)
         }
 
-        if event.momentumPhase == .ended || event.momentumPhase == .cancelled {
+        // A cancelled touch (the system took it back) never gets momentum: it ends the gesture, or
+        // the carousel would stay "moving" with every inactive tab shown.
+        if event.momentumPhase == .ended || event.momentumPhase == .cancelled
+            || (event.phase == .cancelled && event.momentumPhase == []) {
             endGesture()
         }
 

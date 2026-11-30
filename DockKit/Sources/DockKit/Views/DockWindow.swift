@@ -218,6 +218,8 @@ public class DockWindow: NSWindow {
 
     /// Rebuild the view hierarchy from rootPanel
     public func rebuildLayout() {
+        // Panels the old tree showed that the new one will not (a removal) are told they are hidden
+        let oldPanelIds = Set(tabGroupControllers.flatMap { $0.childPanels.map(\.id) })
         // Build new root view controller
         let newRootVC = createViewController(for: rootPanel)
 
@@ -245,6 +247,17 @@ public class DockWindow: NSWindow {
         }
 
         updateTitle()
+        reportHidden(panelIds: oldPanelIds.subtracting(rootPanel.allContentIds()))
+    }
+
+    /// Tell panels that left the layout that they are hidden. A panel another window's
+    /// group has adopted meanwhile is that group's to report.
+    private func reportHidden(panelIds: Set<UUID>) {
+        for id in panelIds {
+            guard let panel = panelProvider?(id) else { continue }
+            let owner = panel.panelViewController.parent as? DockTabGroupViewController
+            if owner?.view.window == nil { PanelVisibilityReporter.report(false, of: panel) }
+        }
     }
 
     /// Create view controller for a panel

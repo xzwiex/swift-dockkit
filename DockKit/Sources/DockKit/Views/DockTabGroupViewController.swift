@@ -1,5 +1,20 @@
 import AppKit
 
+/// Tells panels whether their content is shown (`panelVisibilityDidChange`).
+/// Remembers the last value each panel was told, whichever tab group told it, so
+/// a panel moved between groups is never told the same value twice in a row.
+@MainActor enum PanelVisibilityReporter {
+    /// Weak on the panel.
+    private static let reported = NSMapTable<AnyObject, NSNumber>.weakToStrongObjects()
+
+    static func report(_ isVisible: Bool, of dockablePanel: any DockablePanel) {
+        let key = dockablePanel as AnyObject
+        if let last = reported.object(forKey: key), last.boolValue == isVisible { return }
+        reported.setObject(NSNumber(value: isVisible), forKey: key)
+        dockablePanel.panelVisibilityDidChange(isVisible)
+    }
+}
+
 /// Root NSView for DockTabGroupViewController. Installs a local scroll-event
 /// monitor so plain two-finger horizontal swipes are intercepted before they
 /// can be consumed by content subviews (webviews, terminals, scroll views),
@@ -302,6 +317,7 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
     private let carousel = SwipeCarouselGesture()
 
     /// How the content of inactive tabs is kept. Starts as `DockKit.inactiveTabContent`.
+    /// That is read once, when the tab group is created; existing groups keep their value.
     public var inactiveTabContent: DockInactiveTabContent = DockKit.inactiveTabContent {
         didSet {
             guard inactiveTabContent != oldValue else { return }
@@ -731,8 +747,13 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
         panel.content = .group(g)
 
         delegate?.tabGroup(self, didClosePanel: removedChild.id)
-        resolvePanel(for: removedChild.id)?.panelDidResignActive()
+        let removedPanel = resolvePanel(for: removedChild.id)
+        removedPanel?.panelDidResignActive()
         evictPanel(for: removedChild.id)
+        // Told while it is still ours: a panel already adopted by another group is that group's to report.
+        if let removedPanel = removedPanel, tabViewControllers[removedChild.id]?.parent === self {
+            PanelVisibilityReporter.report(false, of: removedPanel)
+        }
 
         rebuildTabContent()
         updateTabBar()
@@ -927,6 +948,8 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
             if vc.parent === self {
                 vc.view.removeFromSuperview()
                 vc.removeFromParent()
+                // Still ours, so nobody has adopted it: it is not shown. An adopted one is its new group's to report.
+                if let dockablePanel = resolvePanel(for: id) { PanelVisibilityReporter.report(false, of: dockablePanel) }
             }
             tabViewControllers.removeValue(forKey: id)
         }
@@ -990,21 +1013,43 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
     private func applyTabVisibility() {
         let activeId = activeChild?.id
         let showAll = inactiveTabContent == .live || carousel.isMoving
-        for child in childPanels {
+        for (index, child) in childPanels.enumerated() {
             guard let wrapper = tabContentViews[child.id] else { continue }
             let visible = showAll || child.id == activeId
             if inactiveTabContent == .detached {
                 if visible {
-                    if wrapper.superview !== contentView { contentView.addSubview(wrapper) }
+                    if wrapper.superview !== contentView {
+                        wrapper.frame = tabFrame(at: index, current: wrapper.frame)
+                        contentView.addSubview(wrapper)
+                    }
                 } else if wrapper.superview != nil {
                     wrapper.removeFromSuperview()
                 }
                 wrapper.isHidden = false
             } else {
                 if wrapper.superview !== contentView { contentView.addSubview(wrapper) }
+                // Layout passes skip hidden wrappers: bring this one to the current size before it shows.
+                if visible && wrapper.isHidden { wrapper.frame = tabFrame(at: index, current: wrapper.frame) }
                 wrapper.isHidden = !visible
             }
         }
+        reportTabVisibility()
+    }
+
+    /// Tell each panel whose content is attached here whether it is shown now.
+    private func reportTabVisibility() {
+        for child in childPanels where tabViewControllers[child.id] != nil {
+            guard let dockablePanel = resolvePanel(for: child.id) else { continue }
+            PanelVisibilityReporter.report(isTabContentShown(child.id), of: dockablePanel)
+        }
+    }
+
+    /// The frame of the tab at `index` in the content view; `current` when the group has no size yet.
+    private func tabFrame(at index: Int, current: NSRect) -> NSRect {
+        let width = clipView.bounds.width
+        let height = clipView.bounds.height
+        guard width > 0, height > 0 else { return current }
+        return NSRect(x: CGFloat(index) * width, y: 0, width: width, height: height)
     }
 
     /// Position tab wrapper views inside contentView (frame-based horizontal stack).
@@ -1014,8 +1059,11 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
         let height = clipView.bounds.height
         guard width > 0, height > 0 else { return }
 
+        // Only shown wrappers are sized: a hidden or detached one is brought to the
+        // current size when it is shown (`applyTabVisibility`), and resizing it
+        // meanwhile (every divider-drag frame) is work for nobody to see.
         for (index, child) in children.enumerated() {
-            guard let wrapper = tabContentViews[child.id] else { continue }
+            guard let wrapper = tabContentViews[child.id], isTabContentShown(child.id) else { continue }
             wrapper.frame = NSRect(x: CGFloat(index) * width, y: 0, width: width, height: height)
         }
 

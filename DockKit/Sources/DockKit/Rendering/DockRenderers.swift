@@ -23,6 +23,10 @@ import AppKit
 
     /// How tab groups keep the content of inactive tabs. Each tab group starts
     /// with this value and can override it with `inactiveTabContent`.
+    ///
+    /// The value is read when a tab group is created; changing it later does not
+    /// affect existing groups, which keep the value they started with (set a
+    /// group's own `inactiveTabContent` to change one).
     public static var inactiveTabContent: DockInactiveTabContent = .hidden
 
     /// Custom stage indicator renderer for stage host window headers

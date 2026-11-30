@@ -44,6 +44,24 @@ import AppKit
     /// Called when another tab becomes active (this panel goes to background)
     func panelDidResignActive()
 
+    /// Called whenever whether the panel's content is shown changes, per its tab
+    /// group's rule for inactive tabs (`DockKit.inactiveTabContent`): `true` when
+    /// the content is in the window and not hidden, `false` when it is hidden or
+    /// detached (or the panel left its tab group).
+    ///
+    /// Unlike `panelDidBecomeActive` / `panelDidResignActive`, this also reports
+    /// the initial state (the first time the panel's content is attached in a
+    /// tab group, `false` for an inactive tab), the neighbours that show while a
+    /// swipe or tab switch moves the carousel and hide again afterwards, moves
+    /// between groups and windows, and changes of `inactiveTabContent`. It is
+    /// never called twice in a row with the same value. Under `.live`, docked
+    /// panels report `true`.
+    ///
+    /// SwiftUI keeps processing model updates in views that are hidden or
+    /// detached, so a panel with a streaming feed should pause its updates
+    /// while this is `false`. Default implementation does nothing.
+    func panelVisibilityDidChange(_ isVisible: Bool)
+
     /// Update the panel's display title
     /// Implementations should update their internal title state.
     /// The docking system will re-read panelTitle after calling this.
@@ -59,6 +77,7 @@ public extension DockablePanel {
     func panelDidDock(at position: DockPosition) {}
     func panelDidBecomeActive() {}
     func panelDidResignActive() {}
+    func panelVisibilityDidChange(_ isVisible: Bool) {}
     func updateTitle(_ newTitle: String) {}
 }
 

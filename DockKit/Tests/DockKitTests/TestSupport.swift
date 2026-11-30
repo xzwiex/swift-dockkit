@@ -30,6 +30,10 @@ final class TestPanel: DockablePanel {
     /// Runs inside panelDidDock (the reconciler calls it mid-update).
     var onDidDock: (() -> Void)?
 
+    /// Every `panelVisibilityDidChange` value, in order.
+    private(set) var visibility: [Bool] = []
+    func panelVisibilityDidChange(_ isVisible: Bool) { visibility.append(isVisible) }
+
     func panelDidDock(at position: DockPosition) {
         onDidDock?()
         if position == .floating { floatingDockCount += 1 }
@@ -190,8 +194,16 @@ final class RefusingDelegate: DockLayoutManagerDelegate {
         for window in manager.windows {
             XCTAssertEqual(window.windowId, window.rootPanel.id, "window id != root panel id", file: file, line: line)
             for id in window.rootPanel.allContentIds() {
-                if let panel = panels[id] {
-                    XCTAssertTrue(tabGroup(containing: panel)?.view.window === window, "\(panel.panelTitle) not shown in its window", file: file, line: line)
+                guard let panel = panels[id] else { continue }
+                // The panel's view controller is a child of the group that lists it, in this window.
+                guard let group = panel.panelViewController.parent as? DockTabGroupViewController else {
+                    XCTFail("\(panel.panelTitle)'s view controller is not a child of a tab group", file: file, line: line)
+                    continue
+                }
+                XCTAssertTrue(group.view.window === window, "\(panel.panelTitle)'s group is not in its window", file: file, line: line)
+                XCTAssertTrue(group.childPanels.contains { $0.id == id }, "\(panel.panelTitle)'s group does not list it", file: file, line: line)
+                if group.activeChild?.id == id {
+                    XCTAssertTrue(panel.panelViewController.view.window === window, "\(panel.panelTitle) is its group's active tab but not shown in its window", file: file, line: line)
                 }
             }
         }

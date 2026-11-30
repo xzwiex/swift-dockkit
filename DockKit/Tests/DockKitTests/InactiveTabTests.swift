@@ -136,4 +136,143 @@ import AppKit
         XCTAssertFalse(isRendering(ps[2]))
         assertConsistent()
     }
+
+    // MARK: - Physical swipe
+
+    /// One trackpad scroll event for the group's view: CGEvent phases are began 1, changed 2, ended 4, cancelled 8.
+    private func scroll(_ phase: Int64, _ delta: Int32) throws {
+        let cg = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0, wheel2: delta, wheel3: 0))
+        cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+        cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
+        group.view.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: cg)))
+    }
+
+    func testAPhysicalSwipeShowsNeighboursWhileActiveAndOnlyTheActiveTabAfter() throws {
+        open()
+        try scroll(1, -4)
+        try scroll(2, -4)
+        XCTAssertTrue(group.isCarouselMoving)
+        XCTAssertTrue(group.isTabContentShown(abc[0].panelId), "the left neighbour shows while the gesture is active")
+        XCTAssertTrue(group.isTabContentShown(abc[1].panelId))
+        XCTAssertTrue(group.isTabContentShown(abc[2].panelId), "the right neighbour shows while the gesture is active")
+        try scroll(4, 0)
+        settle(group)
+        XCTAssertFalse(group.isCarouselMoving)
+        let active = group.activeChild?.id
+        for p in abc { XCTAssertEqual(group.isTabContentShown(p.panelId), p.panelId == active, "\(p.panelTitle) after the swipe") }
+    }
+
+    func testACancelledPhysicalSwipeEndsTheGesture() throws {
+        open()
+        try scroll(1, -4)
+        try scroll(2, -4)
+        XCTAssertTrue(group.isCarouselMoving)
+        try scroll(8, 0) // cancelled, no momentum
+        settle(group, max: 2)
+        XCTAssertFalse(group.isCarouselMoving, "a cancelled swipe left the carousel moving")
+        let active = group.activeChild?.id
+        for p in abc { XCTAssertEqual(group.isTabContentShown(p.panelId), p.panelId == active, "\(p.panelTitle) after the cancel") }
+    }
+
+    // MARK: - Visibility reports
+
+    func testInitialVisibilityIsReportedForActiveAndInactiveTabs() {
+        open()
+        XCTAssertEqual(abc[1].visibility, [true])
+        XCTAssertEqual(abc[0].visibility, [false])
+        XCTAssertEqual(abc[2].visibility, [false])
+    }
+
+    func testTabSwitchReportsVisibilityChanges() {
+        open()
+        group.selectTab(at: 2)
+        XCTAssertEqual(abc[2].visibility, [false, true], "the target shows as the carousel starts")
+        XCTAssertEqual(abc[0].visibility, [false, true], "neighbours show while the carousel moves")
+        settle(group)
+        XCTAssertEqual(abc[1].visibility, [true, false])
+        XCTAssertEqual(abc[2].visibility, [false, true])
+        XCTAssertEqual(abc[0].visibility, [false, true, false], "and hide again when it settles")
+    }
+
+    func testNoDuplicateVisibilityReports() {
+        open()
+        group.selectTab(at: 2)
+        settle(group)
+        group.inactiveTabContent = .live
+        group.inactiveTabContent = .detached
+        group.inactiveTabContent = .hidden
+        group.selectTab(at: 0)
+        settle(group)
+        group.view.needsLayout = true
+        group.view.layoutSubtreeIfNeeded()
+        for p in abc {
+            XCTAssertFalse(zip(p.visibility, p.visibility.dropFirst()).contains { $0 == $1 }, "\(p.panelTitle): \(p.visibility)")
+        }
+    }
+
+    func testInactiveTabContentModeChangeReportsVisibility() {
+        open()
+        group.inactiveTabContent = .live
+        XCTAssertEqual(abc[0].visibility, [false, true], "docked panels report true under .live")
+        XCTAssertEqual(abc[2].visibility, [false, true])
+        XCTAssertEqual(abc[1].visibility, [true])
+        group.inactiveTabContent = .detached
+        XCTAssertEqual(abc[0].visibility, [false, true, false])
+    }
+
+    func testRemovedPanelReportsHidden() {
+        open()
+        XCTAssertEqual(abc[1].visibility, [true])
+        manager.removePanel(abc[1].panelId)
+        spin(0.2)
+        XCTAssertEqual(abc[1].visibility, [true, false])
+    }
+
+    func testRemovingATabReportsItHidden() {
+        open()
+        group.removeTab(withId: abc[1].panelId)
+        XCTAssertEqual(abc[1].visibility, [true, false])
+        XCTAssertEqual(abc[0].visibility, [false], "the others are untouched")
+    }
+
+    func testMovedInactiveTabReportsHidden() {
+        let ps = makePanels("a", "b", "c")
+        func tabs(_ p: [TestPanel], active: Int = 0) -> Panel {
+            Panel(content: .group(PanelGroup(children: p.map(\.tab), activeIndex: active, style: .tabs)))
+        }
+        let aGroup = tabs([ps[0], ps[1]]), cGroup = tabs([ps[2]])
+        var root = Panel(content: .group(PanelGroup(
+            children: [aGroup, cGroup], activeIndex: 0, axis: .horizontal,
+            proportions: [0.5, 0.5], style: .split)))
+        root.isTopLevelWindow = true
+        root.frame = frame(slot: 1, size: NSSize(width: 900, height: 600))
+        manager.updateLayout(DockLayout(panels: [root]))
+        spin(0.2)
+        XCTAssertEqual(ps[0].visibility, [true])
+        manager.updateLayout(manager.getLayout().movingChild(ps[0].panelId, toGroupId: cGroup.id, at: 1))
+        spin(0.2)
+        XCTAssertEqual(ps[0].visibility, [true, false], "a visible panel moved in behind another tab")
+        XCTAssertEqual(ps[2].visibility, [true])
+    }
+
+    // MARK: - Hidden wrappers are not resized
+
+    func testHiddenTabsAreNotResizedByLayoutPassesAndShowAtTheCurrentSize() throws {
+        open()
+        let hiddenView = abc[0].panelViewController.view
+        let before = hiddenView.frame
+        let activeBefore = abc[1].panelViewController.view.frame
+        var frame = window.frame
+        frame.size.width += 160
+        window.setFrame(frame, display: true)
+        spin(0.2)
+        XCTAssertGreaterThan(abc[1].panelViewController.view.frame.width, activeBefore.width, "the visible tab follows the window")
+        XCTAssertEqual(hiddenView.frame, before, "a hidden tab was resized by a layout pass")
+
+        group.selectTab(at: 0)
+        settle(group)
+        let clip = try XCTUnwrap(hiddenView.superview?.superview?.superview) // wrapper, content view, clip view
+        XCTAssertTrue(group.isTabContentShown(abc[0].panelId))
+        XCTAssertEqual(hiddenView.frame.size, clip.bounds.size, "a tab shows at its stale size")
+    }
 }
