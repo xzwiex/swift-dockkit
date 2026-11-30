@@ -336,6 +336,7 @@ import AppKit
         }
         for (index, item) in splitVC.splitViewItems.enumerated().reversed() {
             if toRemove.contains(nodeIdFromViewController(item.viewController)) {
+                Self.reportHidden(in: item.viewController)
                 splitVC.removeDockChild(at: index)
             }
         }
@@ -361,6 +362,15 @@ import AppKit
         }
 
         return true
+    }
+
+    /// Tell the panels of every tab group under `controller` (about to be removed) that they are hidden.
+    private static func reportHidden(in controller: NSViewController) {
+        if let group = controller as? DockTabGroupViewController {
+            group.reportContentHidden()
+        } else if let split = controller as? DockSplitViewController {
+            for item in split.splitViewItems { reportHidden(in: item.viewController) }
+        }
     }
 
     /// Reconcile a tab group view controller with its target state

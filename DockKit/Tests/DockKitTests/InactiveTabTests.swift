@@ -275,4 +275,59 @@ import AppKit
         XCTAssertTrue(group.isTabContentShown(abc[0].panelId))
         XCTAssertEqual(hiddenView.frame.size, clip.bounds.size, "a tab shows at its stale size")
     }
+
+    // MARK: - Visibility when groups and windows go away
+
+    func testClosingTheWindowReportsItsPanelsHidden() {
+        open()
+        XCTAssertEqual(abc[1].visibility, [true])
+        manager.closeWindow(window.windowId)
+        spin(0.2)
+        XCTAssertEqual(abc[1].visibility.last, false)
+    }
+
+    func testUpdateLayoutDroppingAWindowReportsItsPanelsHidden() {
+        open()
+        let other = makePanels("x")
+        openWindow(other, slot: 3)
+        spin(0.2)
+        let id = window.windowId
+        var layout = manager.getLayout()
+        layout.panels.removeAll { $0.id == id }
+        manager.updateLayout(layout)
+        spin(0.2)
+        XCTAssertEqual(abc[1].visibility.last, false)
+        XCTAssertEqual(other[0].visibility, [true], "the other window is untouched")
+    }
+
+    func testRemovingASoleTabGroupInASplitReportsItsPanelHidden() {
+        let ps = makePanels("a", "b", "c", "d")
+        func tabs(_ p: [TestPanel]) -> Panel {
+            Panel(content: .group(PanelGroup(children: p.map(\.tab), activeIndex: 0, style: .tabs)))
+        }
+        var root = Panel(content: .group(PanelGroup(
+            children: [tabs([ps[0], ps[1]]), tabs([ps[2]]), tabs([ps[3]])], activeIndex: 0, axis: .horizontal,
+            proportions: [0.4, 0.3, 0.3], style: .split)))
+        root.isTopLevelWindow = true
+        root.frame = frame(slot: 1, size: NSSize(width: 900, height: 600))
+        manager.updateLayout(DockLayout(panels: [root]))
+        spin(0.2)
+        XCTAssertEqual(ps[2].visibility, [true])
+        manager.updateLayout(manager.getLayout().removingChild(ps[2].panelId))
+        spin(0.2)
+        XCTAssertEqual(ps[2].visibility.last, false)
+        XCTAssertEqual(ps[0].visibility, [true], "the group left is untouched")
+    }
+
+    func testDetachedThenLiveThenSelectingATabShowsItAtTheCurrentSize() throws {
+        open()
+        group.inactiveTabContent = .detached
+        group.inactiveTabContent = .live
+        group.selectTab(at: 2)
+        settle(group)
+        let view = abc[2].panelViewController.view
+        let clip = try XCTUnwrap(view.superview?.superview?.superview)
+        XCTAssertGreaterThan(clip.bounds.width, 0)
+        XCTAssertEqual(view.frame.size, clip.bounds.size, "the re-attached wrapper was never sized")
+    }
 }

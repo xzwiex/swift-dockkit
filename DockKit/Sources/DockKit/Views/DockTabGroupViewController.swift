@@ -1027,13 +1027,25 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
                 }
                 wrapper.isHidden = false
             } else {
+                // Layout passes skip wrappers that are not shown: bring this one to the current size
+                // before it shows, whether it was hidden or detached.
+                if visible && (wrapper.isHidden || wrapper.superview !== contentView) {
+                    wrapper.frame = tabFrame(at: index, current: wrapper.frame)
+                }
                 if wrapper.superview !== contentView { contentView.addSubview(wrapper) }
-                // Layout passes skip hidden wrappers: bring this one to the current size before it shows.
-                if visible && wrapper.isHidden { wrapper.frame = tabFrame(at: index, current: wrapper.frame) }
                 wrapper.isHidden = !visible
             }
         }
         reportTabVisibility()
+    }
+
+    /// The group is leaving its window for good: its panels are hidden. A panel
+    /// another group has adopted meanwhile is that group's to report.
+    func reportContentHidden() {
+        for child in childPanels {
+            guard tabViewControllers[child.id]?.parent === self, let dockablePanel = resolvePanel(for: child.id) else { continue }
+            PanelVisibilityReporter.report(false, of: dockablePanel)
+        }
     }
 
     /// Tell each panel whose content is attached here whether it is shown now.

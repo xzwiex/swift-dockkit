@@ -438,6 +438,7 @@ import AppKit
     /// Called by DockWindow when it closes (to remove itself from our array)
     /// This prevents dangling references to deallocated windows
     internal func windowDidClose(_ window: DockWindow) {
+        for group in window.tabGroupControllers { group.reportContentHidden() }
         finishFullScreen(window)
         if let index = windows.firstIndex(where: { $0.windowId == window.windowId }) {
             windows.remove(at: index)
