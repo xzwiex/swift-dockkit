@@ -572,6 +572,10 @@ public extension Notification.Name {
     /// `"activeIndex": Int`. Same rationale as `dockProportionsDidChange` —
     /// a single signal that doesn't depend on bubbling through nested stages.
     static let dockActiveTabDidChange = Notification.Name("DockKit.activeTabDidChange")
+
+    /// Posted by `DockLayoutManager` when its focused panel changes (object:
+    /// the manager). userInfo carries `"panelId": UUID` when a panel is focused.
+    static let dockFocusedPanelDidChange = Notification.Name("DockKit.focusedPanelDidChange")
 }
 
 // NOTE: Do NOT implement splitView(_:constrainMinCoordinate:ofSubviewAt:) or

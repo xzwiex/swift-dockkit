@@ -292,6 +292,10 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
     /// KVO observation for first responder changes
     private var firstResponderObservation: NSKeyValueObservation?
 
+    /// Observers of key status and of the manager's focus, replaced (not added
+    /// to) each time the view appears.
+    private var focusObservers: [NSObjectProtocol] = []
+
     /// The swipe carousel gesture engine.
     private let carousel = SwipeCarouselGesture()
 
@@ -310,6 +314,24 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
     func isTabContentShown(_ panelId: UUID) -> Bool {
         guard let wrapper = tabContentViews[panelId] else { return false }
         return wrapper.superview === contentView && !wrapper.isHidden
+    }
+
+    /// The tab whose content holds `view` (a first responder, a hit view), if any.
+    func tabPanelId(containing view: NSView) -> UUID? {
+        var current: NSView? = view
+        while let v = current {
+            if let (id, _) = tabContentViews.first(where: { $0.value === v }) {
+                return isTabContentShown(id) ? id : nil
+            }
+            if v === view.window?.contentView { break }
+            current = v.superview
+        }
+        return nil
+    }
+
+    /// Whether the responder is a view in this group's content.
+    func holdsFirstResponder(_ responder: NSResponder?) -> Bool {
+        isFirstResponderInContent(responder)
     }
 
     public init(panel: Panel = Panel(content: .group(PanelGroup(style: .tabs)))) {
@@ -368,6 +390,7 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
 
     deinit {
         firstResponderObservation?.invalidate()
+        for observer in focusObservers { NotificationCenter.default.removeObserver(observer) }
         NotificationCenter.default.removeObserver(self)
         // A bar left in a host's view would outlive its group.
         if let bar = tabBar, isViewLoaded, bar.superview !== view { bar.removeFromSuperview() }
@@ -560,7 +583,11 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
               let responder = dockablePanel.preferredFirstResponder else {
             return
         }
-        DispatchQueue.main.async {
+        DispatchQueue.main.async { [weak self] in
+            // The window's focus is in another group: a tab change here must not take its keyboard.
+            if let self = self, let dockWindow = window as? DockWindow, let manager = dockWindow.layoutManager,
+               let last = manager.focusTracker.lastFocusedPanel(in: dockWindow),
+               !self.childPanels.contains(where: { $0.id == last }) { return }
             window.makeFirstResponder(responder)
         }
     }
@@ -568,6 +595,8 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
     private func setupFocusTracking() {
         firstResponderObservation?.invalidate()
         firstResponderObservation = nil
+        for observer in focusObservers { NotificationCenter.default.removeObserver(observer) }
+        focusObservers = []
 
         guard let window = view.window else {
             tabBar.setFocused(false)
@@ -580,22 +609,15 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
             }
         }
 
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(windowKeyStatusChanged),
-            name: NSWindow.didBecomeKeyNotification,
-            object: window
-        )
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(windowKeyStatusChanged),
-            name: NSWindow.didResignKeyNotification,
-            object: window
-        )
-    }
-
-    @objc private func windowKeyStatusChanged(_ notification: Notification) {
-        updateFocusIndicator()
+        let center = NotificationCenter.default
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+            focusObservers.append(center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                self?.updateFocusIndicator()
+            })
+        }
+        focusObservers.append(center.addObserver(forName: .dockFocusedPanelDidChange, object: nil, queue: .main) { [weak self] _ in
+            self?.updateFocusIndicator()
+        })
     }
 
     private func updateFocusIndicator() {
@@ -603,9 +625,14 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
             tabBar.setFocused(false)
             return
         }
-        let isWindowKey = window.isKeyWindow
-        let hasFocus = isWindowKey && isFirstResponderInContent(window.firstResponder)
-        tabBar.setFocused(hasFocus)
+        if let dockWindow = window as? DockWindow, let manager = dockWindow.layoutManager,
+           dockWindow.tabGroupControllers.contains(where: { $0 === self }) {
+            // In a manager's window the dot follows the manager's focused panel.
+            let activeId = activeChild?.id
+            tabBar.setFocused(window.isKeyWindow && activeId != nil && activeId == manager.focusedPanelId)
+            return
+        }
+        tabBar.setFocused(window.isKeyWindow && isFirstResponderInContent(window.firstResponder))
     }
 
     private func isFirstResponderInContent(_ responder: NSResponder?) -> Bool {

@@ -46,8 +46,12 @@ final class RecordingDelegate: DockLayoutManagerDelegate {
     var allWindowsClosed = 0
     var allowsClose = true
     var closeProposals: [[UUID]] = []
+    var focusChanges: [(UUID?, UUID?)] = []
     var closedWindows: [(windowId: UUID, panelIds: [UUID])] = []
     func layoutManagerDidChangeLayout(_ manager: DockLayoutManager) { layoutChanges += 1 }
+    func layoutManager(_ manager: DockLayoutManager, didChangeFocusedPanel panelId: UUID?, previous: UUID?) {
+        focusChanges.append((panelId, previous))
+    }
     func layoutManagerDidCloseAllWindows(_ manager: DockLayoutManager) { allWindowsClosed += 1 }
     func layoutManager(_ manager: DockLayoutManager, shouldCloseWindow window: DockWindow, containing panelIds: [UUID]) -> Bool {
         closeProposals.append(panelIds)

@@ -321,6 +321,18 @@ public class DockWindow: NSWindow {
         return nil
     }
 
+    /// The window's tab groups, depth first (stage hosts are not entered).
+    var tabGroupControllers: [DockTabGroupViewController] {
+        func collect(_ controller: NSViewController?) -> [DockTabGroupViewController] {
+            if let group = controller as? DockTabGroupViewController { return [group] }
+            if let split = controller as? DockSplitViewController {
+                return split.splitViewItems.flatMap { collect($0.viewController) }
+            }
+            return []
+        }
+        return collect(contentViewController)
+    }
+
     /// Check if window is empty (no panels)
     public var isEmpty: Bool {
         return rootPanel.isEmpty

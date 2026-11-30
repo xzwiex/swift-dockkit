@@ -23,6 +23,14 @@ public class DockLayoutManager: DockWindowDelegate {
     /// When false, empty space remains and the user must manually rearrange panels.
     public var reclaimEmptySpace: Bool = true
 
+    /// The panel the person is working in, across groups and windows; nil when
+    /// no DockKit window has one. Follows clicks, first responder, tab
+    /// switches and key windows (see `DockFocusTracker`).
+    public private(set) var focusedPanelId: UUID?
+
+    /// The rules behind `focusedPanelId`; internal so tests can drive them.
+    let focusTracker = DockFocusTracker()
+
     /// True while `updateLayout` reconciles: window events and closes during
     /// that time are part of the update, which reports itself once.
     private var isApplyingLayout = false
@@ -42,7 +50,9 @@ public class DockLayoutManager: DockWindowDelegate {
 
     // MARK: - Initialization
 
-    public init() {}
+    public init() {
+        focusTracker.manager = self
+    }
 
     // MARK: - Core API (JSON Source of Truth)
 
@@ -155,6 +165,7 @@ public class DockLayoutManager: DockWindowDelegate {
         // windows reported meanwhile)
         isApplyingLayout = wasApplyingLayout
         layoutChangePending = false
+        focusTracker.revalidate()
         delegate?.layoutManagerDidChangeLayout(self)
         if hadWindows && windows.isEmpty {
             delegate?.layoutManagerDidCloseAllWindows(self)
@@ -270,7 +281,42 @@ public class DockLayoutManager: DockWindowDelegate {
             panelProvider: { [weak self] id in self?.panelProvider?(id) }
         )
         window.dockDelegate = self
+        focusTracker.attach(window)
         return window
+    }
+
+    // MARK: - Focus
+
+    /// Focus a panel: select its tab, make its window key, give its preferred
+    /// first responder the keyboard (if that view accepts it) and make it the
+    /// focused panel. Does nothing for a panel no window shows.
+    public func focusPanel(_ panelId: UUID) {
+        guard let window = windows.first(where: { $0.containsPanel(panelId) }) else { return }
+        if let group = window.tabGroupControllers.first(where: { $0.childPanels.contains { $0.id == panelId } }),
+           let index = group.childPanels.firstIndex(where: { $0.id == panelId }) {
+            group.selectTab(at: index)
+        }
+        // Focus first, so the window becoming key finds this panel its last.
+        focusTracker.setFocus(panelId)
+        guard focusedPanelId == panelId else { return } // the delegate moved the focus on
+        window.makeKeyAndOrderFront(nil)
+        guard focusedPanelId == panelId else { return }
+        if let responder = panelProvider?(panelId)?.preferredFirstResponder, responder.acceptsFirstResponder {
+            window.makeFirstResponder(responder)
+        }
+    }
+
+    /// Called by the tracker: change the focus and report it, once per change.
+    func setFocusedPanel(_ panelId: UUID?) {
+        guard panelId != focusedPanelId else { return }
+        let previous = focusedPanelId
+        focusedPanelId = panelId
+        // Notify before the delegate: it may move the focus again, and the
+        // last notification must name the final focus.
+        var info: [AnyHashable: Any] = [:]
+        if let panelId = panelId { info["panelId"] = panelId }
+        NotificationCenter.default.post(name: .dockFocusedPanelDidChange, object: self, userInfo: info)
+        delegate?.layoutManager(self, didChangeFocusedPanel: panelId, previous: previous)
     }
 
     /// Verify layout matches actual macOS view state (for testing)
@@ -321,6 +367,8 @@ public class DockLayoutManager: DockWindowDelegate {
         finishFullScreen(window)
         if let index = windows.firstIndex(where: { $0.windowId == window.windowId }) {
             windows.remove(at: index)
+            focusTracker.detach(window)
+            if !isApplyingLayout { focusTracker.revalidate() }
 
             // During updateLayout the reconciler closes windows on its way to
             // the target layout; updateLayout reports the outcome itself.
@@ -549,6 +597,12 @@ public protocol DockLayoutManagerDelegate: AnyObject {
     /// result, frames included.
     func layoutManagerDidChangeLayout(_ manager: DockLayoutManager)
 
+    /// The panel the person is working in changed (`manager.focusedPanelId`):
+    /// a click, the first responder, a tab switch in the focused group, a
+    /// window becoming key, or the focused panel leaving every window. Called
+    /// once per change, never when the value stays the same.
+    func layoutManager(_ manager: DockLayoutManager, didChangeFocusedPanel panelId: UUID?, previous: UUID?)
+
     // MARK: - Proposals (UI-initiated actions)
 
     /// User clicked the close button on a tab. The delegate should remove the panel
@@ -600,6 +654,7 @@ public extension DockLayoutManagerDelegate {
         manager.detachPanel(panel, at: screenPoint)
     }
     func layoutManagerDidChangeLayout(_ manager: DockLayoutManager) {}
+    func layoutManager(_ manager: DockLayoutManager, didChangeFocusedPanel panelId: UUID?, previous: UUID?) {}
 
     func layoutManager(_ manager: DockLayoutManager, didRequestClosePanel panelId: UUID, in groupId: UUID, windowId: UUID) {
         manager.removePanel(panelId)
@@ -702,6 +757,8 @@ extension DockLayoutManager {
     }
 
     public func dockWindowDidChangeLayout(_ window: DockWindow) {
+        // Mid-update the new windows are not in `windows` yet; updateLayout revalidates at its end.
+        if !isApplyingLayout { focusTracker.revalidate() }
         setNeedsLayoutNotification()
     }
 
