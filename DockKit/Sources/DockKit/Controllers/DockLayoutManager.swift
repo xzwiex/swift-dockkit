@@ -210,7 +210,7 @@ import AppKit
         focusTracker.revalidate() // still applying: focus changes are held until now
         isApplyingLayout = wasApplyingLayout
         if !wasApplyingLayout, focusedPanelId != focusBeforeUpdate {
-            reportFocusChange(to: focusedPanelId, previous: focusBeforeUpdate)
+            reportFocusChange(to: focusedPanelId)
         }
         delegate?.layoutManagerDidChangeLayout(self)
         if hadWindows && windows.isEmpty {
@@ -371,18 +371,17 @@ import AppKit
     /// Called by the tracker: change the focus and report it, once per change.
     func setFocusedPanel(_ panelId: UUID?) {
         guard panelId != focusedPanelId else { return }
-        let previous = focusedPanelId
         focusedPanelId = panelId
         // Mid-update the windows and the layout are half built: updateLayout
         // reports the net change once, when it is done.
         guard !isApplyingLayout else { return }
-        reportFocusChange(to: panelId, previous: previous)
+        reportFocusChange(to: panelId)
     }
 
     /// The focus at the start of the outermost `updateLayout` running now.
     private var focusBeforeUpdate: UUID?
 
-    private func reportFocusChange(to panelId: UUID?, previous: UUID?) {
+    private func reportFocusChange(to panelId: UUID?) {
         // Notify before the delegate: it may move the focus again, and the
         // last notification must name the final focus.
         var info: [AnyHashable: Any] = [:]
@@ -390,8 +389,16 @@ import AppKit
         NotificationCenter.default.post(name: .dockFocusedPanelDidChange, object: self, userInfo: info)
         // An observer redirected the focus: its own change was reported, this one is stale.
         guard focusedPanelId == panelId else { return }
-        delegate?.layoutManager(self, didChangeFocusedPanel: panelId, previous: previous)
+        guard let delegate = delegate else { return }
+        // `previous` is what the delegate last heard, not the manager's last value: a change an
+        // observer redirected away from was never delivered.
+        let heard = lastDeliveredFocus
+        lastDeliveredFocus = panelId
+        delegate.layoutManager(self, didChangeFocusedPanel: panelId, previous: heard)
     }
+
+    /// The focus the delegate was last told of.
+    private var lastDeliveredFocus: UUID?
 
     /// Verify layout matches actual macOS view state (for testing)
     public func verifyLayout(_ layout: DockLayout) -> [LayoutMismatch] {

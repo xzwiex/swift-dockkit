@@ -318,6 +318,25 @@ import AppKit
         XCTAssertFalse(delegate.focusChanges.contains { $0.0 == c.panelId }, "the delegate heard of the stale value")
     }
 
+    func testDelegatePreviousChainsAcrossAnObserverRedirect() {
+        // nonisolated(unsafe): the observer runs synchronously on the main thread that posted.
+        nonisolated(unsafe) let test = self
+        let token = NotificationCenter.default.addObserver(forName: .dockFocusedPanelDidChange, object: manager, queue: nil) { note in
+            let reported = note.userInfo?["panelId"] as? UUID
+            MainActor.assumeIsolated {
+                if reported == test.c.panelId { test.manager.focusPanel(test.a.panelId) }
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+        click(c)
+        var heard: UUID? = nil
+        for (panel, previous) in delegate.focusChanges {
+            XCTAssertEqual(previous, heard, "previous names a panel the delegate was never told of")
+            heard = panel
+        }
+        XCTAssertEqual(delegate.focusChanges.count, 1)
+    }
+
     func testRevalidateMovesFocusOffAPanelReconciliationHid() {
         g1.selectTab(at: 0)
         spin()
