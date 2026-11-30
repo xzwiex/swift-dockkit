@@ -504,6 +504,9 @@ public class DockSplitViewController: NSSplitViewController, DockStageReconcilab
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.isMovingDividers = false
+                // Removed from its window meanwhile (a rebuilt layout): it is no longer in
+                // the layout, and its proportions are nobody's to report.
+                guard self.splitView.window != nil else { return }
                 self.updateProportionsFromSplitView()
             }
             return
