@@ -81,6 +81,14 @@ public class DockSplitViewController: NSSplitViewController, DockStageReconcilab
     /// The panel this controller represents (must have content == .group with style == .split)
     public private(set) var panel: Panel
 
+    /// Proportions the model holds that the views do not show yet, because the
+    /// split had no usable size when they arrived. Applied by `viewDidLayout`
+    /// once it has one. While set, the model is not overwritten from the views.
+    private var pendingProportions: [CGFloat]?
+
+    /// Whether proportions are waiting for the split to get a usable size.
+    public var hasPendingProportions: Bool { pendingProportions != nil }
+
     /// Map of child view controllers to their panel IDs
     private var childNodeMap: [UUID: NSViewController] = [:]
 
@@ -155,10 +163,10 @@ public class DockSplitViewController: NSSplitViewController, DockStageReconcilab
 
     /// Build child view controllers from the panel group.
     ///
-    /// Proportions flow one way, from the panel model to NSSplitView, via
-    /// `preferredThicknessFraction`. NSSplitView handles initial layout and
-    /// window resizes natively — no `setPosition` calls, no layout-pass
-    /// iteration, no async rescheduling. User drags flow back via
+    /// `preferredThicknessFraction` is set too, but NSSplitView does not lay
+    /// out by it here, so the model's proportions are kept as pending and
+    /// applied with `setPosition` once the split has a usable size
+    /// (`viewDidLayout`). User drags flow back via
     /// `splitViewDidResizeSubviews` → `updateProportionsFromSplitView`.
     public func buildChildren() {
         for item in splitViewItems.reversed() {
@@ -178,6 +186,8 @@ public class DockSplitViewController: NSSplitViewController, DockStageReconcilab
             addSplitViewItem(item)
             childNodeMap[childPanel.id] = childVC
         }
+        pendingProportions = (group.children.count > 1 && group.proportions.count == group.children.count)
+            ? group.proportions : nil
     }
 
     // MARK: - Child Management
@@ -378,8 +388,9 @@ public class DockSplitViewController: NSSplitViewController, DockStageReconcilab
     }
 
     /// Set the proportions for children (for reconciliation).
-    /// Just updates the model and each item's preferredThicknessFraction;
-    /// NSSplitView re-lays out on its own.
+    /// Updates the model and each item's preferredThicknessFraction. On a
+    /// split with a usable size the dividers move now; otherwise the
+    /// proportions stay pending and `viewDidLayout` applies them.
     public func setProportions(_ proportions: [CGFloat]) {
         guard proportions.count == group.proportions.count else { return }
         var g = group
@@ -388,17 +399,74 @@ public class DockSplitViewController: NSSplitViewController, DockStageReconcilab
         for (index, proportion) in proportions.enumerated() where index < splitViewItems.count {
             splitViewItems[index].preferredThicknessFraction = proportion
         }
-        // Force NSSplitView to re-distribute now. `preferredThicknessFraction`
-        // alone is only consulted on the initial layout — on a live split it's
-        // stored but never applied. Move each divider explicitly so the
-        // governor's persisted proportions actually take effect on restore.
-        let totalSize = group.axis == .horizontal ? splitView.bounds.width : splitView.bounds.height
-        guard totalSize > 0, proportions.count > 1 else { return }
+        guard proportions.count > 1, splitViewItems.count == proportions.count else {
+            pendingProportions = nil
+            return
+        }
+        pendingProportions = proportions
+        if hasUsableSize {
+            splitView.layoutSubtreeIfNeeded()
+            applyPendingProportions(readBack: true)
+        }
+    }
+
+    // MARK: - Applying proportions
+
+    /// The split's length along its axis.
+    private var axisLength: CGFloat {
+        group.axis == .horizontal ? splitView.bounds.width : splitView.bounds.height
+    }
+
+    /// A split is usable once it is in a window and long enough for every
+    /// item's minimum thickness plus the dividers between them.
+    private var hasUsableSize: Bool {
+        guard splitView.window != nil, splitViewItems.count > 1 else { return false }
+        let dividers = splitView.dividerThickness * CGFloat(splitViewItems.count - 1)
+        let minimum = splitViewItems.reduce(0) { $0 + $1.minimumThickness }
+        return axisLength >= minimum + dividers
+    }
+
+    /// True while the item frames have not caught up with dividers just moved:
+    /// during `setPosition`, and, when it ran inside a layout pass, until the
+    /// next turn of the run loop. Resize notifications in that time would read
+    /// transient frames and overwrite the proportions that were just applied.
+    private var isMovingDividers = false
+
+    /// Move the dividers to the pending proportions. The model already holds
+    /// them. With `readBack`, run a layout pass and sync the model from the
+    /// views once. Inside a layout pass (`viewDidLayout`) that is not possible
+    /// (the item frames only follow in the next pass), so the sync waits for
+    /// the next turn of the run loop.
+    private func applyPendingProportions(readBack: Bool) {
+        guard let proportions = pendingProportions,
+              proportions.count == splitViewItems.count, hasUsableSize else { return }
+        pendingProportions = nil
+        isMovingDividers = true
+        let thickness = splitView.dividerThickness
+        let available = axisLength - thickness * CGFloat(proportions.count - 1)
         var cumulative: CGFloat = 0
         for dividerIndex in 0..<(proportions.count - 1) {
             cumulative += proportions[dividerIndex]
-            splitView.setPosition(cumulative * totalSize, ofDividerAt: dividerIndex)
+            splitView.setPosition(available * cumulative + thickness * CGFloat(dividerIndex), ofDividerAt: dividerIndex)
         }
+        guard readBack else {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.isMovingDividers = false
+                self.updateProportionsFromSplitView()
+            }
+            return
+        }
+        // The split is autolayout-driven: item frames follow the new divider
+        // positions only after a layout pass.
+        splitView.layoutSubtreeIfNeeded()
+        isMovingDividers = false
+        updateProportionsFromSplitView()
+    }
+
+    public override func viewDidLayout() {
+        super.viewDidLayout()
+        applyPendingProportions(readBack: false)
     }
 
     /// Apply a new Panel in place. When child ids match old ids in the same
@@ -453,7 +521,7 @@ extension DockSplitViewController {
     /// what NSSplitView decided; no feedback, no corrections. If it's not
     /// what the user wanted, the governor re-sends via setProportions.
     private func updateProportionsFromSplitView() {
-        guard splitViewItems.count > 1 else { return }
+        guard splitViewItems.count > 1, pendingProportions == nil, !isMovingDividers else { return }
 
         let totalSize = group.axis == .horizontal ?
             splitView.bounds.width : splitView.bounds.height

@@ -244,11 +244,6 @@ public class DockLayoutReconciler {
             splitVC.updateAxis(targetGroup.axis)
         }
 
-        // Update proportions if changed
-        if currentGroup.proportions != targetGroup.proportions {
-            splitVC.setProportions(targetGroup.proportions)
-        }
-
         // Reconcile children
         let currentChildIds = currentGroup.children.map { $0.id }
         let targetChildIds = targetGroup.children.map { $0.id }
@@ -256,7 +251,7 @@ public class DockLayoutReconciler {
         // Check if we need structural changes
         if currentChildIds != targetChildIds {
             // Complex reconciliation - rebuild children
-            return reconcileSplitChildren(splitVC, with: targetGroup.children, window: window)
+            guard reconcileSplitChildren(splitVC, with: targetGroup.children, window: window) else { return false }
         } else {
             // Same children, just recursively reconcile
             for (index, (childVC, targetChild)) in zip(splitVC.splitViewItems.map { $0.viewController }, targetGroup.children).enumerated() {
@@ -270,8 +265,20 @@ public class DockLayoutReconciler {
                     return false
                 }
             }
-            return true
         }
+
+        // Proportions last: structural changes reset them to an even split, so
+        // they only mean something against the final children. Compared with
+        // the split's model as it is now; applied only when the counts match.
+        // A changed child list always applies: insert/remove reset the model to
+        // an even split without moving the views, so "model == target" proves
+        // nothing there.
+        if let current = splitVC.panel.group,
+           current.proportions.count == targetGroup.proportions.count,
+           (currentChildIds != targetChildIds || current.proportions != targetGroup.proportions) {
+            splitVC.setProportions(targetGroup.proportions)
+        }
+        return true
     }
 
     /// Reconcile split children when structure has changed
