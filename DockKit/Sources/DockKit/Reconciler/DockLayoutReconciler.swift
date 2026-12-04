@@ -379,12 +379,15 @@ import AppKit
         with targetPanel: Panel,
         targetGroup: PanelGroup
     ) -> Bool {
-        // Reconcile children
-        tabGroupVC.reconcileTabs(with: targetGroup.children, panelProvider: panelProvider)
+        // One report at the end: the in-between states of the steps are not seen by the panels.
+        tabGroupVC.holdingVisibilityReports {
+            // Reconcile children
+            tabGroupVC.reconcileTabs(with: targetGroup.children, panelProvider: panelProvider)
 
-        // Update active child index
-        if tabGroupVC.activeIndex != targetGroup.activeIndex {
-            tabGroupVC.activateTab(at: targetGroup.activeIndex)
+            // Update active child index
+            if tabGroupVC.activeIndex != targetGroup.activeIndex {
+                tabGroupVC.activateTab(at: targetGroup.activeIndex)
+            }
         }
 
         return true

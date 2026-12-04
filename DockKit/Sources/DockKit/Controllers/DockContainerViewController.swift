@@ -39,8 +39,27 @@ open class DockContainerViewController: NSViewController {
     /// it. Off for a host whose content takes such swipes itself (a web
     /// view's back and forward): they then reach the content under the
     /// cursor, and a tab is changed in the bar.
+    ///
+    /// Reaches the container's floating windows too, and the ones it makes
+    /// later (a tear-off, a restored layout).
     public var swipesBetweenTabs = true {
-        didSet { if isViewLoaded { rebuildLayout() } }
+        didSet {
+            if isViewLoaded { rebuildLayout() }
+            for window in floatingWindows.values { window.swipesBetweenTabs = swipesBetweenTabs }
+        }
+    }
+
+    /// Whether a tab switch animates (see `DockTabGroupViewController.animatesTabSwitch`).
+    /// Off, a tab click or programmatic switch is instant and no other tab
+    /// reports visible on the way. Reaches every group of the container (its
+    /// root group, those of a split root, and groups made later) and of its
+    /// floating windows, including windows made later. Applied in place:
+    /// nothing is rebuilt and no panel is re-parented.
+    public var animatesTabSwitch = true {
+        didSet {
+            applyTabSwitchSettings(to: rootViewController, swipesBetweenTabs: swipesBetweenTabs, animatesTabSwitch: animatesTabSwitch)
+            for window in floatingWindows.values { window.animatesTabSwitch = animatesTabSwitch }
+        }
     }
 
     /// A view of the host's where the root group's tab bar lives instead of
@@ -140,6 +159,7 @@ open class DockContainerViewController: NSViewController {
             tabGroupVC.tabRenderer = tabRenderer
             tabGroupVC.showsAddButton = showsAddButton
             tabGroupVC.swipesBetweenTabs = swipesBetweenTabs
+            tabGroupVC.animatesTabSwitch = animatesTabSwitch
             return tabGroupVC
 
         case .group(let group):
@@ -154,6 +174,7 @@ open class DockContainerViewController: NSViewController {
                 splitVC.tabRenderer = tabRenderer
                 splitVC.showsAddButton = showsAddButton
                 splitVC.swipesBetweenTabs = swipesBetweenTabs
+                splitVC.animatesTabSwitch = animatesTabSwitch
                 return splitVC
 
             case .tabs, .thumbnails:
@@ -163,6 +184,7 @@ open class DockContainerViewController: NSViewController {
                 tabGroupVC.tabRenderer = tabRenderer
                 tabGroupVC.showsAddButton = showsAddButton
                 tabGroupVC.swipesBetweenTabs = swipesBetweenTabs
+                tabGroupVC.animatesTabSwitch = animatesTabSwitch
                 return tabGroupVC
 
             case .stages:
@@ -311,6 +333,8 @@ open class DockContainerViewController: NSViewController {
         panel.panelWillDetach()
 
         let window = DockWindow(with: panel, at: screenPoint)
+        window.swipesBetweenTabs = swipesBetweenTabs
+        window.animatesTabSwitch = animatesTabSwitch
         window.dockDelegate = self
         floatingWindows[window.windowId] = window
         window.makeKeyAndOrderFront(nil)
@@ -468,6 +492,8 @@ open class DockContainerViewController: NSViewController {
                 frame: windowPanel.frame ?? CGRect(x: 100, y: 100, width: 800, height: 600),
                 layoutManager: nil
             )
+            window.swipesBetweenTabs = swipesBetweenTabs
+            window.animatesTabSwitch = animatesTabSwitch
             window.dockDelegate = self
             floatingWindows[window.windowId] = window
 

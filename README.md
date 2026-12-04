@@ -149,6 +149,7 @@ DockKit.customTabRenderer = MyTabRenderer()      // every bar
 container.tabRenderer = MyOtherTabRenderer()     // this container's bars
 container.showsAddButton = false                 // no "+" in this container
 container.swipesBetweenTabs = false              // swipes reach the content (a web view's back and forward)
+container.animatesTabSwitch = false              // a tab switch is instant (see Tab Switching)
 ```
 
 A container's root tab group can keep its bar in a view of the host's instead of over its content — a window's own toolbar strip, say. The bar is the same view: tabs still drag, reorder, tear off and take drops.
@@ -159,6 +160,21 @@ container.rootTabBarHost = nil                   // back over the content
 ```
 
 The host is applied again after every rebuild of the layout while the root is one tab group; a root that is a split keeps its bars over the content. A bar under a window's title-bar strip never moves the window on mouse down. Two proposals are overridable on `DockContainerViewController` for this: `tabGroup(_:didRequestNewPanelIn:actionId:)` (what "+" means) and `tabGroup(_:canAcceptPanel:at:)` (refuse the zones that would split, to keep an area one group).
+
+## Tab Switching and Panel Visibility
+
+A panel hears `panelVisibilityDidChange(_:)` when its content is shown or hidden: a host pauses a hidden panel's live feed on `false` and resumes it on `true`. By default a tab click springs the carousel across, and every tab of the group is shown, so reports `true`, until the spring settles (about half a second later); then each hidden tab reports `false` again. To pause feeds reliably, make the switch instant:
+
+```swift
+layoutManager.animatesTabSwitch = false          // a click, focusPanel, updateLayout: instant
+layoutManager.swipesBetweenTabs = false          // a physical swipe does not move the tabs either
+```
+
+With `animatesTabSwitch` off only the old tab reports `false` and only the new one `true`, once; tabs in between and the others report nothing. It governs every tab switch (a click, `selectTab`, an `updateLayout` that changes the selection, `focusPanel`, adding a tab with `activate`), not a physical swipe: `swipesBetweenTabs` governs that. Both default to `true`.
+
+Both exist on `DockLayoutManager`, `DockWindow`, `DockContainerViewController` and `DockTabGroupViewController`. Setting one on a manager, window or container reaches every tab group it has, in place (nothing is rebuilt, no panel is re-parented), and every group it makes later: by a split, a drop, a reconcile, a rebuild or a torn-off window (a container also sets them on its floating windows). Nested stage hosts are not reached.
+
+A reconcile (`updateLayout`) reports each panel's net change once: the in-between states of removing, reordering and activating tabs are not reported. Removing or inserting a tab before the selected one keeps the selection on the same panel.
 
 ## Stage Hosts
 

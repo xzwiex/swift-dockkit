@@ -19,6 +19,23 @@ import AppKit
     /// Enable verbose JSON logging for debugging
     public var verboseLogging: Bool = false
 
+    /// A horizontal two-finger swipe over a tab group goes to the tab beside
+    /// it. Off for a host whose content takes such swipes itself. Reaches
+    /// every tab group of every window of this manager, in place (no window
+    /// is rebuilt), and every group made later: by a split, a drop, a
+    /// reconcile, a torn-off or new window.
+    public var swipesBetweenTabs = true {
+        didSet { for window in windows { window.swipesBetweenTabs = swipesBetweenTabs } }
+    }
+
+    /// Whether a tab switch animates (see `DockTabGroupViewController.animatesTabSwitch`).
+    /// Off, a click, `focusPanel`, an `updateLayout` that changes the
+    /// selection and every other tab switch is instant, so a hidden tab is
+    /// never reported visible on the way. Same reach as `swipesBetweenTabs`.
+    public var animatesTabSwitch = true {
+        didSet { for window in windows { window.animatesTabSwitch = animatesTabSwitch } }
+    }
+
     /// When true (default), empty splits are automatically collapsed when panels close.
     /// When false, empty space remains and the user must manually rearrange panels.
     public var reclaimEmptySpace: Bool = true
@@ -337,6 +354,8 @@ import AppKit
             layoutManager: self,
             panelProvider: { [weak self] id in self?.panelProvider?(id) }
         )
+        window.swipesBetweenTabs = swipesBetweenTabs
+        window.animatesTabSwitch = animatesTabSwitch
         window.dockDelegate = self
         focusTracker.attach(window)
         return window

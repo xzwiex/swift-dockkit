@@ -313,6 +313,10 @@ extension Panel {
         guard case .group(var group) = content else { return self }
 
         let originalCount = group.children.count
+        // A tab before the active one goes: the selection stays on the same panel, one place down.
+        if let removedIndex = group.children.firstIndex(where: { $0.id == childId }), removedIndex < group.activeIndex {
+            group.activeIndex -= 1
+        }
         group.children.removeAll { $0.id == childId }
         if group.children.count != originalCount {
             modified = true
@@ -335,6 +339,10 @@ extension Panel {
         guard case .group(var group) = content else { return self }
 
         let originalCount = group.children.count
+        // A tab before the active one goes: the selection stays on the same panel, one place down.
+        if let removedIndex = group.children.firstIndex(where: { $0.id == childId }), removedIndex < group.activeIndex {
+            group.activeIndex -= 1
+        }
         group.children.removeAll { $0.id == childId }
         if group.children.count != originalCount {
             modified = true

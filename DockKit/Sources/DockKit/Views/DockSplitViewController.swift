@@ -106,11 +106,13 @@ public class DockSplitViewController: NSSplitViewController, DockStageReconcilab
     /// Panel provider for resolving content panel IDs to DockablePanel instances
     public var panelProvider: ((UUID) -> (any DockablePanel)?)?
 
-    /// The container's tab renderer, "+" policy and tab swipe, passed down
-    /// to the tab groups this split makes.
+    /// The container's tab renderer, "+" policy, tab swipe and tab-switch
+    /// animation, passed down to the splits and tab groups this split makes,
+    /// including those it makes later (an insert, a replaced child).
     public var tabRenderer: DockTabRenderer?
     public var showsAddButton = true
     public var swipesBetweenTabs = true
+    public var animatesTabSwitch = true
 
     /// The panel this controller represents (must have content == .group with style == .split)
     public private(set) var panel: Panel
@@ -249,6 +251,7 @@ public class DockSplitViewController: NSSplitViewController, DockStageReconcilab
                 splitVC.tabRenderer = tabRenderer
                 splitVC.showsAddButton = showsAddButton
                 splitVC.swipesBetweenTabs = swipesBetweenTabs
+                splitVC.animatesTabSwitch = animatesTabSwitch
                 return splitVC
 
             case .tabs, .thumbnails:
@@ -259,6 +262,7 @@ public class DockSplitViewController: NSSplitViewController, DockStageReconcilab
                 tabGroupVC.tabRenderer = tabRenderer
                 tabGroupVC.showsAddButton = showsAddButton
                 tabGroupVC.swipesBetweenTabs = swipesBetweenTabs
+                tabGroupVC.animatesTabSwitch = animatesTabSwitch
                 return tabGroupVC
 
             case .stages:
@@ -643,3 +647,19 @@ public extension Notification.Name {
 // NOTE: Do NOT implement splitView(_:constrainMinCoordinate:ofSubviewAt:) or
 // splitView(_:constrainMaxCoordinate:ofSubviewAt:) - they are incompatible with
 // NSSplitViewController's autolayout. Use NSSplitViewItem.minimumThickness instead.
+
+/// Sets the tab swipe and the tab-switch animation on every split and tab
+/// group of the tree under `root`, in place: no controller is rebuilt and no
+/// panel re-parented. Nested stage hosts are not followed.
+@MainActor func applyTabSwitchSettings(to root: NSViewController?, swipesBetweenTabs: Bool, animatesTabSwitch: Bool) {
+    if let group = root as? DockTabGroupViewController {
+        group.swipesBetweenTabs = swipesBetweenTabs
+        group.animatesTabSwitch = animatesTabSwitch
+    } else if let split = root as? DockSplitViewController {
+        split.swipesBetweenTabs = swipesBetweenTabs
+        split.animatesTabSwitch = animatesTabSwitch
+        for item in split.splitViewItems {
+            applyTabSwitchSettings(to: item.viewController, swipesBetweenTabs: swipesBetweenTabs, animatesTabSwitch: animatesTabSwitch)
+        }
+    }
+}

@@ -268,6 +268,22 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
     /// they reach the content.
     public var swipesBetweenTabs: Bool = true
 
+    /// Whether switching tabs animates. On (the default), a tab click or a
+    /// programmatic switch springs the carousel across, and every tab of the
+    /// group is shown, so reports `panelVisibilityDidChange(true)`, until it
+    /// settles. Off, the switch is instant: only the old tab reports hidden
+    /// and only the new one visible, once, and no other tab reports anything.
+    /// A host that pauses a hidden panel's feed turns it off.
+    ///
+    /// It governs tab switches, clicks and programmatic ones alike
+    /// (`selectTab(at:)`, `activateTab(at:)`, adding or inserting a tab with
+    /// `activate`, a reconcile, `DockLayoutManager.focusPanel`), not a
+    /// physical swipe: `swipesBetweenTabs` governs that, and a swipe always
+    /// animates. Set it on a `DockWindow`, a `DockLayoutManager` or a
+    /// `DockContainerViewController` to set it on every group they have and
+    /// make.
+    public var animatesTabSwitch: Bool = true
+
     /// A view of the host's where this group's tab bar lives instead of over
     /// its content (a window's own bar, say). The bar is the same view: its
     /// tabs still drag, reorder, tear off and take drops. Nil: the bar comes
@@ -724,6 +740,8 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
 
         guard case .group(var g) = panel.content else { return }
         let clampedIndex = max(0, min(index, g.children.count))
+        // A tab inserted at or before the active one: the selection stays on the same panel.
+        if !g.children.isEmpty, clampedIndex <= g.activeIndex { g.activeIndex += 1 }
         g.children.insert(childPanel, at: clampedIndex)
         panel.content = .group(g)
 
@@ -741,6 +759,9 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
 
         let removedChild = g.children.remove(at: index)
 
+        // A tab before the active one went: the selection stays on the same
+        // panel, one place down, instead of moving on to its neighbour.
+        if index < g.activeIndex { g.activeIndex -= 1 }
         if g.activeIndex >= g.children.count {
             g.activeIndex = max(0, g.children.count - 1)
         }
@@ -771,12 +792,17 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
         return removeTab(at: index)
     }
 
-    /// Select a tab by index. Animates the carousel to the new position; model
-    /// and tab-bar state are updated by `commitActiveIndex` via the engine callback.
+    /// Select a tab by index. Animates the carousel to the new position, or
+    /// snaps to it when `animatesTabSwitch` is off; model and tab-bar state
+    /// are updated by `commitActiveIndex` via the engine callback either way.
     public func selectTab(at index: Int) {
         guard index >= 0, index < childPanels.count else { return }
         guard index != activeIndex else { return }
-        carousel.animateToPosition(index)
+        if animatesTabSwitch {
+            carousel.animateToPosition(index)
+        } else {
+            carousel.setActivePositionImmediate(index)
+        }
     }
 
     public var activeTab: Panel? {
@@ -845,22 +871,40 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
     public func reconcile(newPanel: Panel) {
         guard case .group(let newGroup) = newPanel.content else { return }
 
-        reconcileTabs(with: newGroup.children, panelProvider: { [weak self] id in
-            self?.panelProvider?(id)
-        })
+        holdingVisibilityReports {
+            reconcileTabs(with: newGroup.children, panelProvider: { [weak self] id in
+                self?.panelProvider?(id)
+            })
 
-        if newGroup.style != self.groupStyle {
-            setGroupStyle(newGroup.style)
-        }
+            if newGroup.style != self.groupStyle {
+                setGroupStyle(newGroup.style)
+            }
 
-        let targetIndex = newGroup.activeIndex
-        if targetIndex >= 0, targetIndex < childPanels.count, targetIndex != activeIndex {
-            selectTab(at: targetIndex)
+            let targetIndex = newGroup.activeIndex
+            if targetIndex >= 0, targetIndex < childPanels.count, targetIndex != activeIndex {
+                selectTab(at: targetIndex)
+            }
         }
     }
 
+    /// Depth of `holdingVisibilityReports` calls in progress.
+    private var visibilityReportsHeld = 0
+
+    /// Runs `body` without telling panels whether they are shown, and tells
+    /// them once at the end, where the reporter's dedupe delivers only what
+    /// changed overall. A reconcile removes, reorders and activates tabs in
+    /// steps, and a step's in-between state (the tab that took the removed
+    /// one's place, shown for an instant) is not something a panel should
+    /// hear. Tabs that leave the group are still reported hidden as they go.
+    func holdingVisibilityReports(_ body: () -> Void) {
+        visibilityReportsHeld += 1
+        body()
+        visibilityReportsHeld -= 1
+        if visibilityReportsHeld == 0 { reportTabVisibility() }
+    }
+
     public func reconcileTabs(with targetChildren: [Panel], panelProvider: ((UUID) -> (any DockablePanel)?)?) {
-        guard case .group(var g) = panel.content else { return }
+        guard case .group(let g) = panel.content else { return }
 
         let currentIds = Set(g.children.map { $0.id })
         let targetIds = Set(targetChildren.map { $0.id })
@@ -871,6 +915,7 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
         }
 
         guard case .group(var g2) = panel.content else { return }
+        let activeIdBefore = g2.activeChild?.id
 
         for (targetIndex, targetChild) in targetChildren.enumerated() {
             if let existingIndex = g2.children.firstIndex(where: { $0.id == targetChild.id }) {
@@ -898,6 +943,10 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
             }
         }
 
+        // The selection stays on the same panel wherever the reorder put it.
+        if let activeId = activeIdBefore, let kept = g2.children.firstIndex(where: { $0.id == activeId }) {
+            g2.activeIndex = kept
+        }
         panel.content = .group(g2)
         rebuildTabContent()
         updateTabBar()
@@ -907,6 +956,7 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
         guard case .group(var g) = panel.content else { return }
 
         let clampedIndex = max(0, min(index, g.children.count))
+        if !g.children.isEmpty, clampedIndex <= g.activeIndex { g.activeIndex += 1 }
         g.children.insert(childPanel, at: clampedIndex)
         panel.content = .group(g)
 
@@ -1050,6 +1100,7 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
 
     /// Tell each panel whose content is attached here whether it is shown now.
     private func reportTabVisibility() {
+        guard visibilityReportsHeld == 0 else { return }
         for child in childPanels where tabViewControllers[child.id] != nil {
             guard let dockablePanel = resolvePanel(for: child.id) else { continue }
             PanelVisibilityReporter.report(isTabContentShown(child.id), of: dockablePanel)

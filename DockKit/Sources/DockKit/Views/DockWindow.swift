@@ -76,6 +76,28 @@ public class DockWindow: NSWindow {
         }
     }
 
+    /// A horizontal two-finger swipe over a tab group goes to the tab beside
+    /// it. Off for a host whose content takes such swipes itself. Setting it
+    /// applies in place to every split and tab group of this window, and
+    /// every group the window makes later (a split, a drop, a reconcile, a
+    /// rebuild) has it too; the window is not rebuilt, so no panel is
+    /// re-parented. A `DockLayoutManager` sets it on each window it makes.
+    public var swipesBetweenTabs = true {
+        didSet { applyTabSwitchSettingsToTree() }
+    }
+
+    /// Whether a tab switch animates (see `DockTabGroupViewController.animatesTabSwitch`).
+    /// Off, a switch is instant and no other tab reports visible on the way.
+    /// Same reach as `swipesBetweenTabs`: every group of this window, those
+    /// made later included, set in place without a rebuild.
+    public var animatesTabSwitch = true {
+        didSet { applyTabSwitchSettingsToTree() }
+    }
+
+    private func applyTabSwitchSettingsToTree() {
+        applyTabSwitchSettings(to: rootViewController, swipesBetweenTabs: swipesBetweenTabs, animatesTabSwitch: animatesTabSwitch)
+    }
+
     /// Flag to suppress auto-close during reconciliation
     /// When true, the window won't auto-close when a tab group becomes empty
     /// This prevents premature closure during layout rebuilds
@@ -270,12 +292,16 @@ public class DockWindow: NSWindow {
                 splitVC.dockDelegate = self
                 splitVC.tabGroupDelegate = self
                 splitVC.panelProvider = panelProvider
+                splitVC.swipesBetweenTabs = swipesBetweenTabs
+                splitVC.animatesTabSwitch = animatesTabSwitch
                 return splitVC
 
             case .tabs, .thumbnails:
                 let tabGroupVC = DockTabGroupViewController(panel: panel)
                 tabGroupVC.delegate = self
                 tabGroupVC.panelProvider = panelProvider
+                tabGroupVC.swipesBetweenTabs = swipesBetweenTabs
+                tabGroupVC.animatesTabSwitch = animatesTabSwitch
                 return tabGroupVC
 
             case .stages:
@@ -298,6 +324,8 @@ public class DockWindow: NSWindow {
             let tabGroupVC = DockTabGroupViewController(panel: wrapper)
             tabGroupVC.delegate = self
             tabGroupVC.panelProvider = panelProvider
+            tabGroupVC.swipesBetweenTabs = swipesBetweenTabs
+            tabGroupVC.animatesTabSwitch = animatesTabSwitch
             return tabGroupVC
         }
     }
