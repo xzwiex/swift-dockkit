@@ -25,11 +25,13 @@ let package = Package(
     targets: [
         .target(
             name: "DockKit",
-            dependencies: []
+            dependencies: [],
+            path: "DockKit/Sources/DockKit"
         ),
         .testTarget(
             name: "DockKitTests",
-            dependencies: ["DockKit"]
+            dependencies: ["DockKit"],
+            path: "DockKit/Tests/DockKitTests"
         )
     ]
 )

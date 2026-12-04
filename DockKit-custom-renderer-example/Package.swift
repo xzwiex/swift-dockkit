@@ -7,12 +7,12 @@ let package = Package(
         .macOS(.v13)
     ],
     dependencies: [
-        .package(path: "../DockKit")
+        .package(path: "..")
     ],
     targets: [
         .executableTarget(
             name: "DockKitCustomRendererExample",
-            dependencies: ["DockKit"],
+            dependencies: [.product(name: "DockKit", package: "swift-dockkit")],
             path: "Sources"
         )
     ]
