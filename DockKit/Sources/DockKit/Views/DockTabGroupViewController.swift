@@ -266,7 +266,10 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
     /// A horizontal two-finger swipe over the group goes to the tab beside
     /// it; a host whose content takes such swipes itself turns it off, and
     /// they reach the content.
-    public var swipesBetweenTabs: Bool = true
+    public var swipesBetweenTabs: Bool = true {
+        // Turned off in the middle of a swipe, the rest of the gesture (its end included) goes to the content: end it here.
+        didSet { if !swipesBetweenTabs { carousel.abandonGesture() } }
+    }
 
     /// Whether switching tabs animates. On (the default), a tab click or a
     /// programmatic switch springs the carousel across, and every tab of the
@@ -890,12 +893,14 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
     /// Depth of `holdingVisibilityReports` calls in progress.
     private var visibilityReportsHeld = 0
 
-    /// Runs `body` without telling panels whether they are shown, and tells
-    /// them once at the end, where the reporter's dedupe delivers only what
-    /// changed overall. A reconcile removes, reorders and activates tabs in
-    /// steps, and a step's in-between state (the tab that took the removed
-    /// one's place, shown for an instant) is not something a panel should
-    /// hear. Tabs that leave the group are still reported hidden as they go.
+    /// Runs `body` without this group telling its panels whether they are
+    /// shown, and tells them once at the end, where the reporter's dedupe
+    /// delivers only what changed overall. A reconcile removes, reorders and
+    /// activates tabs in steps, and a step's in-between state (the tab that
+    /// took the removed one's place, shown for an instant) is not something a
+    /// panel should hear. Holds nest. This is per group: a visible panel that
+    /// leaves this group is still reported hidden as it goes, so one that
+    /// lands in another group's active tab reports `[false, true]`.
     func holdingVisibilityReports(_ body: () -> Void) {
         visibilityReportsHeld += 1
         body()
@@ -903,8 +908,21 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
         if visibilityReportsHeld == 0 { reportTabVisibility() }
     }
 
+    /// Makes the group's tabs `targetChildren`: removes, adds and reorders in
+    /// place. The selection stays on the same panel if it survives; if it was
+    /// removed, the index is left where the removal put it (the caller picks
+    /// the new selection). Panels are told once, at the end, whether they are
+    /// shown: a tab that takes the removed one's place for a moment is not
+    /// reported.
     public func reconcileTabs(with targetChildren: [Panel], panelProvider: ((UUID) -> (any DockablePanel)?)?) {
+        holdingVisibilityReports {
+            reconcileTabsBody(with: targetChildren, panelProvider: panelProvider)
+        }
+    }
+
+    private func reconcileTabsBody(with targetChildren: [Panel], panelProvider: ((UUID) -> (any DockablePanel)?)?) {
         guard case .group(let g) = panel.content else { return }
+        let activeIdBefore = g.activeChild?.id
 
         let currentIds = Set(g.children.map { $0.id })
         let targetIds = Set(targetChildren.map { $0.id })
@@ -915,7 +933,6 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
         }
 
         guard case .group(var g2) = panel.content else { return }
-        let activeIdBefore = g2.activeChild?.id
 
         for (targetIndex, targetChild) in targetChildren.enumerated() {
             if let existingIndex = g2.children.firstIndex(where: { $0.id == targetChild.id }) {
@@ -1101,7 +1118,8 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
     /// Tell each panel whose content is attached here whether it is shown now.
     private func reportTabVisibility() {
         guard visibilityReportsHeld == 0 else { return }
-        for child in childPanels where tabViewControllers[child.id] != nil {
+        // Only panels whose content is still attached here: one another group has adopted is that group's to report.
+        for child in childPanels where tabViewControllers[child.id]?.parent === self {
             guard let dockablePanel = resolvePanel(for: child.id) else { continue }
             PanelVisibilityReporter.report(isTabContentShown(child.id), of: dockablePanel)
         }

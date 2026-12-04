@@ -174,7 +174,11 @@ With `animatesTabSwitch` off only the old tab reports `false` and only the new o
 
 Both exist on `DockLayoutManager`, `DockWindow`, `DockContainerViewController` and `DockTabGroupViewController`. Setting one on a manager, window or container reaches every tab group it has, in place (nothing is rebuilt, no panel is re-parented), and every group it makes later: by a split, a drop, a reconcile, a rebuild or a torn-off window (a container also sets them on its floating windows). Nested stage hosts are not reached.
 
-A reconcile (`updateLayout`) reports each panel's net change once: the in-between states of removing, reordering and activating tabs are not reported. Removing or inserting a tab before the selected one keeps the selection on the same panel.
+A reconcile (`updateLayout`) reports each group's panels once, at the end: the in-between states of removing, reordering and activating tabs are not reported. That holds per group. A visible panel that moves to another group, or leaves a group a split removes, is still reported hidden by the group it leaves, so it reports `[false, true]` when it lands in another group's active tab. Reports are only made by the group that holds a panel's content: a group whose panel another group has adopted stays silent about it.
+
+Removing a tab before the selected one keeps the selection on the same panel, in the layout helpers (`removingChild`, `movingChild` out of the group) and in the tab group (`removeTab`). Inserting a tab at or before the selected one through the tab group (`insertTab`, `insertChildPanel`, `reconcileTabs`) keeps it too. Inserting through the layout helpers (`DockLayout.addingChild`, and the destination of `movingChild`, i.e. a drop) does not: the selection stays at the same index, so dropping a tab before another group's selected tab selects whichever tab lands at that index.
+
+Turning `swipesBetweenTabs` off while a swipe is in progress ends that swipe: the group snaps to its selected tab.
 
 ## Stage Hosts
 

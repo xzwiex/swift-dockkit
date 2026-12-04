@@ -30,6 +30,14 @@ final class TestPanel: DockablePanel {
     /// Runs inside panelDidDock (the reconciler calls it mid-update).
     var onDidDock: (() -> Void)?
 
+    /// How often `panelDidBecomeActive` was called.
+    private(set) var becameActive = 0
+    func panelDidBecomeActive() { becameActive += 1 }
+
+    /// The view that should take the keyboard when this panel's tab becomes active; the panel's own view by default.
+    var preferredField: NSView?
+    var preferredFirstResponder: NSView? { preferredField ?? panelViewController.view }
+
     /// Every `panelVisibilityDidChange` value, in order.
     private(set) var visibility: [Bool] = []
     func panelVisibilityDidChange(_ isVisible: Bool) { visibility.append(isVisible) }

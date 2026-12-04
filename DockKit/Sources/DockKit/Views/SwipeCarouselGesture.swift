@@ -431,6 +431,26 @@ import AppKit
         if wasMoving { didEndGesture() }
     }
 
+    /// Ends a physical gesture in progress without committing it: the carousel
+    /// snaps back to the active position and `didEndGesture` fires. A host that
+    /// stops routing scroll events to the carousel calls this, or the gesture
+    /// would never get its end. Does nothing when no gesture is active.
+    public func abandonGesture() {
+        guard isGestureActive else { return }
+        isGestureActive = false
+        if isBubblingToParent {
+            isBubblingToParent = false
+            if let source = source { swipeGestureDelegate?.nestedContainerDidEndGesture(source) }
+        }
+        gestureAmount = 0
+        gestureVelocity = 0
+        lastIndicatorTarget = -1
+        cancelMotion()
+        swipeOffset = 0
+        applyPosition(offset: 0)
+        didEndGesture()
+    }
+
     private func cancelMotion() {
         springState = nil
         motionPending = false
