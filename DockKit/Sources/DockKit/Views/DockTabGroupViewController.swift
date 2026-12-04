@@ -30,7 +30,15 @@ final class DockTabGroupRootView: NSView {
 
     // nonisolated(unsafe): only touched on the main actor, and by `deinit` when nothing else references the view.
     nonisolated(unsafe) private var scrollEventMonitor: Any?
-    private var isInterceptingHorizontalGesture = false
+    /// True while this view's monitor owns a physical gesture and routes all its scroll events to the controller.
+    var isInterceptingHorizontalGesture = false
+
+    /// The group stops taking swipes: the pin goes too. The monitor returns early while swipes are off, so the
+    /// gesture's end events would never clear it, and once swipes were turned back on it would route (and swallow)
+    /// every scroll event until a trackpad gesture ended.
+    func dropGesturePin() {
+        isInterceptingHorizontalGesture = false
+    }
 
     deinit {
         if let monitor = scrollEventMonitor {
@@ -268,7 +276,11 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
     /// they reach the content.
     public var swipesBetweenTabs: Bool = true {
         // Turned off in the middle of a swipe, the rest of the gesture (its end included) goes to the content: end it here.
-        didSet { if !swipesBetweenTabs { carousel.abandonGesture() } }
+        didSet {
+            guard !swipesBetweenTabs else { return }
+            carousel.abandonGesture()
+            if isViewLoaded { (view as? DockTabGroupRootView)?.dropGesturePin() }
+        }
     }
 
     /// Whether switching tabs animates. On (the default), a tab click or a

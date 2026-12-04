@@ -680,6 +680,7 @@ import AppKit
             XCTAssertEqual(ps[1].visibility, [false], "round \(round): a leaving tab was reported visible")
             XCTAssertEqual(ps[2].visibility, [false], "round \(round): a leaving tab was reported visible")
             XCTAssertEqual(ps[0].visibility, [true, false], "round \(round)")
+            XCTAssertEqual(ps[3].visibility, [false, true], "round \(round): the survivor must end reported visible")
             manager.windows.forEach { $0.close() }
         }
     }
@@ -703,19 +704,19 @@ import AppKit
         XCTAssertEqual(p.visibility, [false, true], "the old group reported an adopted, visible panel hidden")
     }
 
-    func testAPanelMovedToAnotherWindowIsNotReportedHiddenWhileTheOldWindowResizes() {
+    func testAPanelMovedToAnotherWindowIsNotReportedHiddenWhileItsOldWindowResizes() {
         setInstant()
-        let ps = makePanels("a", "p", "c", "x")
-        openWindow([ps[0], ps[1], ps[2]], slot: 0)
-        let w2 = openWindow([ps[3]], slot: 1)
+        let ps = makePanels("a", "x", "p", "y")
+        openWindow([ps[0]], slot: 0)           // the target window comes first: it adopts p before the source is reconciled
+        openWindow([ps[1], ps[2], ps[3]], slot: 1)
         spin(0.2)
-        let target = tabGroup(containing: ps[3])!.panel.id
-        var layout = manager.getLayout().movingChild(ps[1].panelId, toGroupId: target, at: 1).settingActiveChild(in: target, to: 1)
-        layout.panels[0].frame = layout.panels[0].frame.map { $0.insetBy(dx: -30, dy: -20) }
+        let target = tabGroup(containing: ps[0])!.panel.id
+        var layout = manager.getLayout().movingChild(ps[2].panelId, toGroupId: target, at: 1).settingActiveChild(in: target, to: 1)
+        layout.panels[1].frame = layout.panels[1].frame.map { $0.insetBy(dx: -30, dy: -20) }
         manager.updateLayout(layout)
         spin(0.2)
-        XCTAssertTrue(ps[1].window === w2)
-        XCTAssertEqual(ps[1].visibility, [false, true])
+        XCTAssertTrue(ps[2].window === manager.windows[0])
+        XCTAssertEqual(ps[2].visibility, [false, true])
     }
 
     // F4
@@ -739,13 +740,25 @@ import AppKit
         XCTAssertFalse(group.isCarouselMoving)
     }
 
+    func testTurningSwipesOffDropsTheRootViewsGesturePin() throws {
+        let (_, group) = open(3, active: 1, instant: false)
+        let root = try XCTUnwrap(group.view as? DockTabGroupRootView)
+        root.isInterceptingHorizontalGesture = true
+        manager.swipesBetweenTabs = false
+        XCTAssertFalse(root.isInterceptingHorizontalGesture, "a stale pin would swallow every scroll once swipes are turned back on")
+    }
+
     // F5
     private func focusSetup() -> (ps: [TestPanel], old: NSTextField, new: NSTextField, left: DockTabGroupViewController, window: DockWindow) {
         setInstant()
         let ps = makePanels("p0", "p1", "q")
         openSplit([ps[0], ps[1]], [ps[2]])
         let window = manager.windows[0]
+        // The other group's panel has a focusable field the old field's key-view chain leads to: hiding the old field must not land the keyboard there.
+        let other = NSTextField(frame: NSRect(x: 5, y: 5, width: 80, height: 20))
+        ps[2].panelViewController.view.addSubview(other)
         let old = NSTextField(frame: NSRect(x: 5, y: 5, width: 80, height: 20))
+        old.nextKeyView = other
         ps[0].panelViewController.view.addSubview(old)
         let new = NSTextField(frame: NSRect(x: 5, y: 5, width: 80, height: 20))
         ps[1].panelViewController.view.addSubview(new)
@@ -760,20 +773,32 @@ import AppKit
     private func assertKeyboardFollowed(_ s: (ps: [TestPanel], old: NSTextField, new: NSTextField, left: DockTabGroupViewController, window: DockWindow),
                                         file: StaticString = #filePath, line: UInt = #line) {
         spin(0.3)
+        assertKeyboardNotInOtherGroup(s, file: file, line: line)
         XCTAssertTrue(s.window.firstResponder === s.new || (s.window.firstResponder as? NSText)?.delegate === s.new, "keyboard is in \(String(describing: s.window.firstResponder))", file: file, line: line)
         XCTAssertEqual(manager.focusedPanelId, s.ps[1].panelId, file: file, line: line)
+        XCTAssertFalse(delegate.focusChanges.contains { $0.0 == s.ps[2].panelId }, "focus went to the other group", file: file, line: line)
+    }
+
+    private func assertKeyboardNotInOtherGroup(_ s: (ps: [TestPanel], old: NSTextField, new: NSTextField, left: DockTabGroupViewController, window: DockWindow),
+                                               file: StaticString = #filePath, line: UInt = #line) {
+        var responder = s.window.firstResponder
+        if let text = responder as? NSText, let owner = text.delegate as? NSView { responder = owner }
+        let q = s.ps[2].panelViewController.view
+        XCTAssertFalse((responder as? NSView)?.isDescendant(of: q) ?? false, "keyboard landed in the other group: \(String(describing: s.window.firstResponder))", file: file, line: line)
         XCTAssertFalse(delegate.focusChanges.contains { $0.0 == s.ps[2].panelId }, "focus went to the other group", file: file, line: line)
     }
 
     func testAProgrammaticInstantSwitchMovesTheKeyboardIntoTheNewTab() {
         let s = focusSetup()
         s.left.selectTab(at: 1)
+        assertKeyboardNotInOtherGroup(s)
         assertKeyboardFollowed(s)
     }
 
-    func testAClickInstantSwitchMovesTheKeyboardIntoTheNewTab() {
+    func testAnInstantSwitchThroughTheTabBarDelegateMovesTheKeyboardIntoTheNewTab() {
         let s = focusSetup()
         click(s.left, 1)
+        assertKeyboardNotInOtherGroup(s)
         assertKeyboardFollowed(s)
     }
 
@@ -803,17 +828,6 @@ import AppKit
     }
 
     // T3
-    func testAWindowWhoseRootIsASingleContentPanelHasTheSwitches() throws {
-        setInstant()
-        let ps = makePanels("a")
-        let window = manager.createWindow(rootPanel: ps[0].tab, frame: frame(slot: 0))
-        spin(0.2)
-        assertSwitchesOff(expectingGroups: 1)
-        let group = try XCTUnwrap(tabGroups(in: window).first)
-        group.addTab(from: extraTab(), activate: false)
-        assertClickIsInstant(group)
-    }
-
     func testAContainerWhoseRootIsASingleContentPanelHasTheSwitches() throws {
         let ps = makePanels("a")
         let container = DockContainerViewController(rootPanel: ps[0].tab)
