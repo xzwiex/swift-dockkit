@@ -196,9 +196,12 @@ private final class BareTab: NSView, DockTabView {
         try swipe(container, by: -480)
         XCTAssertEqual(rootGroup(container)?.activeIndex, 1, "a swipe over the group goes to the tab beside")
 
-        // Each change of it makes the group again, on its first tab.
+        // Each change of it makes the group again; the model follows the
+        // person's tab, so the rebuilt group keeps it. Back to the first.
         container.swipesBetweenTabs = false
         window.contentView!.layoutSubtreeIfNeeded()
+        XCTAssertEqual(rootGroup(container)?.activeIndex, 1)
+        rootGroup(container)?.selectTab(at: 0)
         XCTAssertEqual(rootGroup(container)?.activeIndex, 0)
         try swipe(container, by: -480)
         XCTAssertEqual(rootGroup(container)?.activeIndex, 0, "turned off, a swipe changes no tab: it is the content's")

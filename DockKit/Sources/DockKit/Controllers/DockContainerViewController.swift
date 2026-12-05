@@ -13,6 +13,47 @@ open class DockContainerViewController: NSViewController {
     /// Panel registry (maps panel IDs to dockable panels)
     private var panelRegistry: [UUID: any DockablePanel] = [:]
 
+    /// Where a panel the container was never given comes from: asked for
+    /// every lookup of a panel by id (building a group or a split, a split or
+    /// join by drop, a tear-off) after the container's own registry (what
+    /// `addPanel` registered) has no answer. With it, `init(rootPanel:)`
+    /// builds a saved tree whose panels were never `addPanel`ed, in one pass.
+    /// Set it before the view loads, or call `rebuildLayout()` after: a group
+    /// already built keeps the panels it resolved. Called on the main thread,
+    /// possibly many times for one id; it must return the same panel object
+    /// for an id for as long as that panel is in the layout.
+    public var panelProvider: ((UUID) -> (any DockablePanel)?)?
+
+    /// Called once per change the person makes to the layout, after
+    /// `rootPanel` holds it (read `rootPanel` or `saveLayout()` inside the
+    /// callback): a split or move by an edge drop, a join by a centre drop, a
+    /// close by a tab's close button, a tab reorder, a divider drag, an
+    /// active-tab change, a tear-off. A close that makes the group and then
+    /// the split collapse, or a drop that leaves one, may be followed by
+    /// further reports for the same action, never by none.
+    ///
+    /// Never called by `init`, `restoreLayout`, `rebuildLayout`, `addPanel`,
+    /// `removePanel` or `setTitle`, nor by the layout passes they cause: a
+    /// divider report that leaves every proportion within 0.001 of the
+    /// model's is no change. Called synchronously on the main thread, in the
+    /// middle of the gesture's handling: do not rebuild or restore this
+    /// container from inside it.
+    ///
+    /// A close proposal answered by a subclass without calling `super` is
+    /// the subclass's own change: it reports nothing (the model still
+    /// follows).
+    public var onLayoutChange: (@MainActor (DockContainerViewController) -> Void)?
+
+    /// The depth of the app's own calls in progress; their changes are not
+    /// the person's, so none is reported while it is above zero.
+    private var ownChangeDepth = 0
+
+    /// The app's own changes whose layout passes may not have run yet (a
+    /// rename or an added tab changes a group's width, and the split's
+    /// dividers follow in a later pass). While above zero, a divider read
+    /// still updates the model but is not reported.
+    private var settlingOwnChanges = 0
+
     /// Root view controller (either split or tab group)
     private var rootViewController: NSViewController?
 
@@ -107,10 +148,46 @@ open class DockContainerViewController: NSViewController {
         setupDragObservers()
     }
 
+    // MARK: - Panel lookup and change reports
+
+    /// A panel by id: this container's registry first, then `panelProvider`.
+    private func lookUpPanel(_ id: UUID) -> (any DockablePanel)? {
+        panelRegistry[id] ?? panelProvider?(id)
+    }
+
+    /// Runs the app's own change: whatever it sets off synchronously is not
+    /// reported.
+    private func performingOwnChange<T>(_ body: () -> T) -> T {
+        ownChangeDepth += 1
+        defer { ownChangeDepth -= 1 }
+        let result = body()
+        // The passes the change causes run within a turn or two of the run
+        // loop (an applied proportion is read back one turn after the
+        // layout that applied it).
+        settlingOwnChanges += 1
+        DispatchQueue.main.async { [weak self] in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self?.settlingOwnChanges -= 1 }
+            }
+        }
+        return result
+    }
+
+    /// Tells `onLayoutChange` that the person changed the layout; the model
+    /// holds the change already.
+    private func reportLayoutChange() {
+        guard ownChangeDepth == 0 else { return }
+        onLayoutChange?(self)
+    }
+
     // MARK: - Layout Building
 
     /// Rebuild the entire layout from the root panel
     public func rebuildLayout() {
+        performingOwnChange { buildLayout() }
+    }
+
+    private func buildLayout() {
         // Before the view is loaded (a panel added to a container not yet
         // shown), loading it is the build: viewDidLoad builds from the model.
         // Building here as well would load the view halfway through and
@@ -154,7 +231,7 @@ open class DockContainerViewController: NSViewController {
                 ))
             )
             let tabGroupVC = DockTabGroupViewController(panel: wrapperPanel)
-            tabGroupVC.panelProvider = { [weak self] id in self?.panelRegistry[id] }
+            tabGroupVC.panelProvider = { [weak self] id in self?.lookUpPanel(id) }
             tabGroupVC.delegate = self
             tabGroupVC.tabRenderer = tabRenderer
             tabGroupVC.showsAddButton = showsAddButton
@@ -169,7 +246,7 @@ open class DockContainerViewController: NSViewController {
                 splitVC.dockDelegate = self
                 splitVC.tabGroupDelegate = self
                 splitVC.panelProvider = { [weak self] id in
-                    self?.panelRegistry[id]
+                    self?.lookUpPanel(id)
                 }
                 splitVC.tabRenderer = tabRenderer
                 splitVC.showsAddButton = showsAddButton
@@ -179,7 +256,7 @@ open class DockContainerViewController: NSViewController {
 
             case .tabs, .thumbnails:
                 let tabGroupVC = DockTabGroupViewController(panel: panel)
-                tabGroupVC.panelProvider = { [weak self] id in self?.panelRegistry[id] }
+                tabGroupVC.panelProvider = { [weak self] id in self?.lookUpPanel(id) }
                 tabGroupVC.delegate = self
                 tabGroupVC.tabRenderer = tabRenderer
                 tabGroupVC.showsAddButton = showsAddButton
@@ -191,7 +268,7 @@ open class DockContainerViewController: NSViewController {
                 let hostVC = DockStageHostViewController(
                     panel: panel,
                     panelProvider: { [weak self] id in
-                        self?.panelRegistry[id]
+                        self?.lookUpPanel(id)
                     }
                 )
                 return hostVC
@@ -205,12 +282,24 @@ open class DockContainerViewController: NSViewController {
     /// closes the tab; a subclass that owns the panels' lifetimes decides
     /// (declared in the class so a subclass can override it — a protocol
     /// extension's default cannot be).
+    ///
+    /// The default reports the close to `onLayoutChange`, after the model
+    /// holds it (and the group, and the split above it, have collapsed if
+    /// that was the last tab). A subclass that closes through `super` keeps
+    /// the report.
     open func tabGroup(_ tabGroup: DockTabGroupViewController, didRequestClosePanel panelId: UUID, at index: Int) {
         _ = tabGroup.removeTab(at: index)
+        reportLayoutChange()
     }
 
-    /// Another tab is the active one of a group in this container.
-    open func tabGroupDidChangeActiveTab(_ tabGroup: DockTabGroupViewController) {}
+    /// Another tab is the active one of a group in this container: the model
+    /// (`rootPanel`'s group `activeIndex`) follows, then `onLayoutChange`
+    /// is told, unless it is the app's own change (`addPanel`, a rebuild).
+    /// A subclass overriding this calls `super` to keep both.
+    open func tabGroupDidChangeActiveTab(_ tabGroup: DockTabGroupViewController) {
+        updateGroupPanelForController(tabGroup)
+        reportLayoutChange()
+    }
 
     /// The person clicked a "+" of a group in this container: a proposal
     /// (`actionId` names the `PanelAddAction`, nil for the plain button).
@@ -226,7 +315,13 @@ open class DockContainerViewController: NSViewController {
     // MARK: - Panel Management
 
     /// Add a panel to the dock
+    ///
+    /// The app's own change: `onLayoutChange` is not called for it.
     public func addPanel(_ panel: any DockablePanel, to groupId: UUID? = nil, activate: Bool = true) {
+        performingOwnChange { addPanelBody(panel, to: groupId, activate: activate) }
+    }
+
+    private func addPanelBody(_ panel: any DockablePanel, to groupId: UUID?, activate: Bool) {
         // Register the panel
         panelRegistry[panel.panelId] = panel
 
@@ -261,7 +356,13 @@ open class DockContainerViewController: NSViewController {
     /// exists. The container's model and the tab follow (as
     /// `DockWindow.setTitle` does for a window). False: no such panel here.
     @discardableResult
+    ///
+    /// The app's own change: `onLayoutChange` is not called for it.
     open func setTitle(_ title: String, forPanel panelId: UUID) -> Bool {
+        performingOwnChange { setTitleBody(title, forPanel: panelId) }
+    }
+
+    private func setTitleBody(_ title: String, forPanel panelId: UUID) -> Bool {
         guard let group = rootPanel.findGroup(containingPanelId: panelId) else { return false }
         rootPanel = rootPanel.renaming(panelId, to: title)
         findTabGroupController(withId: group.groupId)?.setTitle(title, forChild: panelId)
@@ -269,7 +370,13 @@ open class DockContainerViewController: NSViewController {
     }
 
     /// Remove a panel from the dock
+    ///
+    /// The app's own change: `onLayoutChange` is not called for it.
     public func removePanel(_ panelId: UUID) {
+        performingOwnChange { removePanelBody(panelId) }
+    }
+
+    private func removePanelBody(_ panelId: UUID) {
         panelRegistry.removeValue(forKey: panelId)
 
         // Its group as it stands now (the tab the person selected), so the rebuild keeps it.
@@ -468,8 +575,14 @@ open class DockContainerViewController: NSViewController {
         layout.save()
     }
 
-    /// Restore a saved layout
+    /// Restore a saved layout. The app's own change: `onLayoutChange` is not
+    /// called for it. Content panels are resolved through the container's
+    /// registry, then `panelProvider`.
     public func restoreLayout(_ layout: DockLayout) {
+        performingOwnChange { restoreLayoutBody(layout) }
+    }
+
+    private func restoreLayoutBody(_ layout: DockLayout) {
         // Close existing floating windows
         for window in floatingWindows.values {
             window.close()
@@ -526,18 +639,19 @@ open class DockContainerViewController: NSViewController {
 
 extension DockContainerViewController: DockTabGroupViewControllerDelegate {
     public func tabGroup(_ tabGroup: DockTabGroupViewController, didDetachPanel panelId: UUID, at screenPoint: NSPoint) {
-        guard let panel = panelRegistry[panelId] else { return }
+        guard let panel = lookUpPanel(panelId) else { return }
 
         // Remove from current location
         _ = tabGroup.removeTab(withId: panelId)
 
         // Create floating window
         detachPanel(panel, at: screenPoint)
+        reportLayoutChange()
     }
 
     public func tabGroup(_ tabGroup: DockTabGroupViewController, didReceiveTab tabInfo: DockTabDragInfo, at index: Int) {
         // Find the panel from registry
-        guard let panel = panelRegistry[tabInfo.tabId] else { return }
+        guard let panel = lookUpPanel(tabInfo.tabId) else { return }
 
         // Remove from source (model only - view will be handled by insertTab)
         removeChild(withId: tabInfo.tabId, from: &rootPanel)
@@ -554,6 +668,7 @@ extension DockContainerViewController: DockTabGroupViewControllerDelegate {
         // Don't call rebuildLayout() here - the view is already updated
         // Just clean up any empty groups
         cleanupEmptyGroups()
+        reportLayoutChange()
     }
 
     /// Update the model to match the controller's group panel
@@ -663,6 +778,19 @@ extension DockContainerViewController: DockTabGroupViewControllerDelegate {
         }
     }
 
+    /// A tab left the group (a close, a tear-off, a tab moved out): the model
+    /// follows, so what `rootPanel` holds is what is on screen. Not a report
+    /// by itself: whoever removed the tab reports.
+    public func tabGroup(_ tabGroup: DockTabGroupViewController, didClosePanel panelId: UUID) {
+        updateGroupPanelForController(tabGroup)
+    }
+
+    /// A tab was reordered within its group by the person.
+    public func tabGroupDidReorderTab(_ tabGroup: DockTabGroupViewController) {
+        updateGroupPanelForController(tabGroup)
+        reportLayoutChange()
+    }
+
     public func tabGroup(_ tabGroup: DockTabGroupViewController, didCloseLastPanel: Bool) {
         // Tab group is now empty - rebuild layout to remove it
         removeEmptyGroup(tabGroup.panel.id, from: &rootPanel)
@@ -671,13 +799,14 @@ extension DockContainerViewController: DockTabGroupViewControllerDelegate {
 
     public func tabGroup(_ tabGroup: DockTabGroupViewController, wantsToSplit direction: DockSplitDirection, withPanelId panelId: UUID) {
         // Look up the dockable panel from registry
-        guard let panel = panelRegistry[panelId] else {
+        guard let panel = lookUpPanel(panelId) else {
             DockLog.debug(.manager, "Warning: Could not find panel for child \(panelId)")
             return
         }
 
         // Find the tab group in our hierarchy and split it
         splitGroup(tabGroup.panel.id, direction: direction, withPanel: panel)
+        reportLayoutChange()
     }
 
     public func tabGroupDidRequestNewTab(_ tabGroup: DockTabGroupViewController) {
@@ -808,7 +937,16 @@ extension DockContainerViewController: DockTabGroupViewControllerDelegate {
 
 extension DockContainerViewController: DockSplitViewControllerDelegate {
     public func splitViewController(_ controller: DockSplitViewController, didUpdateProportions proportions: [CGFloat]) {
-        // Proportions updated - could auto-save here
+        // The model follows the divider. A read that matches what the model
+        // holds (the first layout after a build reports the proportions it
+        // was given) is no change.
+        let id = controller.panel.id
+        guard let held = rootPanel.findGroupPanel(id)?.group, held.style == .split,
+              held.proportions.count == proportions.count else { return }
+        if zip(held.proportions, proportions).allSatisfy({ abs($0 - $1) <= 0.001 }) { return }
+        var modified = false
+        rootPanel = rootPanel.updatingSplitProportions(id, proportions: proportions, modified: &modified)
+        if modified, settlingOwnChanges == 0 { reportLayoutChange() }
     }
 
     public func splitViewController(_ controller: DockSplitViewController, childDidBecomeEmpty index: Int) {
@@ -826,7 +964,7 @@ extension DockContainerViewController: DockWindowDelegate {
 
     public func dockWindow(_ window: DockWindow, wantsToDetachPanelId panelId: UUID, at screenPoint: NSPoint) {
         // Detach into a new floating window
-        guard let panel = panelRegistry[panelId] else { return }
+        guard let panel = lookUpPanel(panelId) else { return }
         detachPanel(panel, at: screenPoint)
     }
 
@@ -837,7 +975,7 @@ extension DockContainerViewController: DockWindowDelegate {
 
     public func dockWindow(_ window: DockWindow, didReceiveTab tabInfo: DockTabDragInfo, in tabGroup: DockTabGroupViewController, at index: Int) {
         // Find the panel from the registry
-        guard let panel = panelRegistry[tabInfo.tabId] else { return }
+        guard let panel = lookUpPanel(tabInfo.tabId) else { return }
 
         // Remove from source - BOTH model AND view controller in main window
         removeChild(withId: tabInfo.tabId, from: &rootPanel)
@@ -861,5 +999,6 @@ extension DockContainerViewController: DockWindowDelegate {
 
         // Clean up empty groups in main window
         cleanupEmptyGroups()
+        reportLayoutChange()
     }
 }
