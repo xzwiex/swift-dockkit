@@ -514,10 +514,24 @@ public class DockSplitViewController: NSSplitViewController, DockStageReconcilab
         isMovingDividers = true
         let thickness = splitView.dividerThickness
         let available = axisLength - thickness * CGFloat(proportions.count - 1)
+        var targets: [CGFloat] = []
         var cumulative: CGFloat = 0
         for dividerIndex in 0..<(proportions.count - 1) {
             cumulative += proportions[dividerIndex]
-            splitView.setPosition(available * cumulative + thickness * CGFloat(dividerIndex), ofDividerAt: dividerIndex)
+            targets.append(available * cumulative + thickness * CGFloat(dividerIndex))
+        }
+        for _ in 0..<6 {
+            let current = dividerPositions(thickness: thickness)
+            if zip(current, targets).allSatisfy({ abs($0 - $1) < 0.5 }) { break }
+            // A divider moves within the room its neighbours leave. Those that go left move
+            // first, left to right; then those that go right, right to left: each move goes into
+            // room an earlier one made. A layout pass after each makes the next one see it.
+            let goingLeft = targets.indices.filter { targets[$0] < current[$0] }
+            let goingRight = targets.indices.filter { targets[$0] >= current[$0] }.reversed()
+            for dividerIndex in goingLeft + goingRight {
+                splitView.setPosition(targets[dividerIndex], ofDividerAt: dividerIndex)
+                if readBack { splitView.layoutSubtreeIfNeeded() }
+            }
         }
         guard readBack else {
             DispatchQueue.main.async { [weak self] in
@@ -537,10 +551,30 @@ public class DockSplitViewController: NSSplitViewController, DockStageReconcilab
         updateProportionsFromSplitView()
     }
 
+    /// Where the dividers are now: the lengths of the items before each, and the dividers before it.
+    private func dividerPositions(thickness: CGFloat) -> [CGFloat] {
+        var positions: [CGFloat] = []
+        var laidOut: CGFloat = 0
+        for item in splitViewItems.dropLast() {
+            let frame = item.viewController.view.frame
+            laidOut += (group.axis == .horizontal ? frame.width : frame.height) + (positions.isEmpty ? 0 : thickness)
+            positions.append(laidOut)
+        }
+        return positions
+    }
+
     public override func viewDidLayout() {
         super.viewDidLayout()
-        applyPendingProportions(readBack: false)
+        guard pendingProportions != nil, !applyIsScheduled else { return }
+        applyIsScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.applyIsScheduled = false
+            guard self.splitView.window != nil else { return }
+            self.applyPendingProportions(readBack: true)
+        }
     }
+    private var applyIsScheduled = false
 
     /// Apply a new Panel in place. When child ids match old ids in the same
     /// order, recurses into existing child VCs via `DockStageReconcilable` and
