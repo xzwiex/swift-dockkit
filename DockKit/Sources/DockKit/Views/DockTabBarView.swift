@@ -148,10 +148,17 @@ public class DockTabBarView: NSView, NSDraggingSource {
     /// The title row itself, whether or not it is shown (tests drive it).
     var titleBarView: DockTitleBarView { titleBar }
 
+    /// The constraints that tie the tab strip and the "+" buttons across the bar. Off while the
+    /// title row replaces them: a hidden view's constraints still count, and the strip's tab
+    /// buttons (at least 100 pt each), the gaps and the "+" stack would keep the pane at least
+    /// that wide under the title, which truncates and so needs none of it.
+    private var stripConstraints: [NSLayoutConstraint] = []
+
     private func syncChrome() {
         let title = isShowingTitleBar
         stackView?.isHidden = title
         addButtonStack?.isHidden = title || !showAddButton
+        for constraint in stripConstraints { constraint.isActive = !title }
     }
 
     private func refreshTitleBar() {
@@ -224,23 +231,26 @@ public class DockTabBarView: NSView, NSDraggingSource {
         addButtonStack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(addButtonStack)
 
+        stripConstraints = [
+            // Stack view takes left side
+            stackView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+            stackView.trailingAnchor.constraint(lessThanOrEqualTo: addButtonStack.leadingAnchor, constant: -4),
+            // Add button stack pinned to trailing edge
+            addButtonStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+        ]
         NSLayoutConstraint.activate([
             titleBar.leadingAnchor.constraint(equalTo: leadingAnchor),
             titleBar.trailingAnchor.constraint(equalTo: trailingAnchor),
             titleBar.topAnchor.constraint(equalTo: topAnchor),
             titleBar.bottomAnchor.constraint(equalTo: bottomAnchor),
 
-            // Stack view takes left side
-            stackView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
             stackView.topAnchor.constraint(equalTo: topAnchor),
             stackView.bottomAnchor.constraint(equalTo: bottomAnchor),
-            stackView.trailingAnchor.constraint(lessThanOrEqualTo: addButtonStack.leadingAnchor, constant: -4),
-
-            // Add button stack pinned to trailing edge
-            addButtonStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
             addButtonStack.centerYAnchor.constraint(equalTo: centerYAnchor),
             addButtonStack.heightAnchor.constraint(equalToConstant: 24)
         ])
+        NSLayoutConstraint.activate(stripConstraints)
+        syncChrome()
 
         // Start with the default single "+" button (legacy behavior).
         rebuildAddButtons(actions: [], renderer: nil)

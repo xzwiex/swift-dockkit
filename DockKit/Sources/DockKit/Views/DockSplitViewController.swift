@@ -120,18 +120,23 @@ public class DockSplitViewController: NSSplitViewController, DockStageReconcilab
     public private(set) var panel: Panel
 
     /// Proportions the model holds that the views do not show yet, because the
-    /// split had no usable size when they arrived. Applied by `viewDidLayout`
-    /// once it has one. While set, the model is not overwritten from the views.
+    /// split had no usable size when they arrived. Applied on a main-queue turn
+    /// after a layout pass (`viewDidLayout` schedules it) once it has one. While set, the model is not overwritten from the views.
     private var pendingProportions: [CGFloat]?
 
-    /// How firmly an item keeps its thickness against the split's resizing: the weakest there is.
-    /// A split inside a split item holds its own items' thickness at their holding priority, as
-    /// constraints on the nested view. At the default low priority (250) the two levels are equals:
-    /// the outer split's `setPosition` cannot resize an item whose content is a split with pinned
-    /// items, so a divider next to it stops at the nested split's minimum width and a neighbour
-    /// gets the room (a middle column holding a pair of panes came out 286 wide instead of 833).
-    /// At 1 the outer positions win.
-    private static let itemHoldingPriority = NSLayoutConstraint.Priority(1)
+    /// How firmly an item keeps its thickness against the split's resizing: next to the weakest
+    /// there is (2). A split inside a split item holds its own items' thickness at their holding
+    /// priority, as constraints on the nested view. At the default low priority (250) the two
+    /// levels are equals: the outer split's `setPosition` cannot resize an item whose content is a
+    /// split with pinned items, so a divider next to it stops at the nested split's minimum width
+    /// and a neighbour gets the room (a middle column holding a pair of panes came out 286 wide
+    /// instead of 833). At 2 the outer positions win.
+    ///
+    /// The other side of the rule: any content constraint DockKit puts inside an item that could
+    /// keep the item wide must be weaker than this (the title label's compression resistance is 1),
+    /// or a pane with such content cannot shrink with its split. Only the accessory's width does
+    /// hold (750).
+    private static let itemHoldingPriority = NSLayoutConstraint.Priority(2)
 
     /// Whether proportions are waiting for the split to get a usable size.
     public var hasPendingProportions: Bool { pendingProportions != nil }
@@ -476,7 +481,7 @@ public class DockSplitViewController: NSSplitViewController, DockStageReconcilab
         pendingProportions = proportions
         if hasUsableSize {
             splitView.layoutSubtreeIfNeeded()
-            applyPendingProportions(readBack: true)
+            applyPendingProportions()
         }
     }
 
@@ -497,17 +502,16 @@ public class DockSplitViewController: NSSplitViewController, DockStageReconcilab
     }
 
     /// True while the item frames have not caught up with dividers just moved:
-    /// during `setPosition`, and, when it ran inside a layout pass, until the
-    /// next turn of the run loop. Resize notifications in that time would read
+    /// during `applyPendingProportions`. Resize notifications in that time would read
     /// transient frames and overwrite the proportions that were just applied.
     private var isMovingDividers = false
 
     /// Move the dividers to the pending proportions. The model already holds
-    /// them. With `readBack`, run a layout pass and sync the model from the
-    /// views once. Inside a layout pass (`viewDidLayout`) that is not possible
-    /// (the item frames only follow in the next pass), so the sync waits for
-    /// the next turn of the run loop.
-    private func applyPendingProportions(readBack: Bool) {
+    /// them. Never inside a layout pass (`viewDidLayout` schedules it for the
+    /// next main-queue turn): the item frames only follow a divider move in
+    /// the next pass, so each move is followed by a layout pass here, and the
+    /// model is synced from the views once at the end.
+    private func applyPendingProportions() {
         guard let proportions = pendingProportions,
               proportions.count == splitViewItems.count, hasUsableSize else { return }
         pendingProportions = nil
@@ -530,19 +534,8 @@ public class DockSplitViewController: NSSplitViewController, DockStageReconcilab
             let goingRight = targets.indices.filter { targets[$0] >= current[$0] }.reversed()
             for dividerIndex in goingLeft + goingRight {
                 splitView.setPosition(targets[dividerIndex], ofDividerAt: dividerIndex)
-                if readBack { splitView.layoutSubtreeIfNeeded() }
+                splitView.layoutSubtreeIfNeeded()
             }
-        }
-        guard readBack else {
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                self.isMovingDividers = false
-                // Removed from its window meanwhile (a rebuilt layout): it is no longer in
-                // the layout, and its proportions are nobody's to report.
-                guard self.splitView.window != nil else { return }
-                self.updateProportionsFromSplitView()
-            }
-            return
         }
         // The split is autolayout-driven: item frames follow the new divider
         // positions only after a layout pass.
@@ -571,7 +564,7 @@ public class DockSplitViewController: NSSplitViewController, DockStageReconcilab
             guard let self else { return }
             self.applyIsScheduled = false
             guard self.splitView.window != nil else { return }
-            self.applyPendingProportions(readBack: true)
+            self.applyPendingProportions()
         }
     }
     private var applyIsScheduled = false

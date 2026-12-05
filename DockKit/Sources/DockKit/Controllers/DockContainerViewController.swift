@@ -49,7 +49,7 @@ open class DockContainerViewController: NSViewController {
     /// hidden container shown, a resized window) is not recognised as the
     /// call's; it moves the model and reports only if it moves a divider
     /// by more than 0.001 (nothing clamps a plain resize: NSSplitView keeps
-    /// the proportions). Called synchronously on the main thread, in the
+    /// the proportions, with title bars too: the title truncates). Called synchronously on the main thread, in the
     /// middle of the gesture's handling: do not rebuild or restore this
     /// container from inside it.
     ///

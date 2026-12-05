@@ -28,7 +28,11 @@ import AppKit
         titleLabel.font = .systemFont(ofSize: 11)
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        // Weaker than a split item's holding priority (`DockSplitViewController`), or the title would
+        // keep its pane as wide as the text and the pane could not shrink with its split. It
+        // truncates instead. The accessory's width (priority 750) is the one thing that does hold a
+        // pane open: it must stay clickable.
+        titleLabel.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(1), for: .horizontal)
         addSubview(titleLabel)
         NSLayoutConstraint.activate([
             titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
