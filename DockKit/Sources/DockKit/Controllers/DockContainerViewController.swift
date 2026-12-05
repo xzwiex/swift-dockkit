@@ -28,14 +28,28 @@ open class DockContainerViewController: NSViewController {
     /// `rootPanel` holds it (read `rootPanel` or `saveLayout()` inside the
     /// callback): a split or move by an edge drop, a join by a centre drop, a
     /// close by a tab's close button, a tab reorder, a divider drag, an
-    /// active-tab change, a tear-off. A close that makes the group and then
-    /// the split collapse, or a drop that leaves one, may be followed by
-    /// further reports for the same action, never by none.
+    /// active-tab change, a tear-off. One action may be followed by further
+    /// reports (a close can collapse a group and then the split above it in
+    /// separate steps), but a change in the list above always produces at
+    /// least one, with one exception: a divider movement, below.
+    ///
+    /// `rootPanel` is always current: it follows every change on screen,
+    /// reported or not. A host that saves `rootPanel` (or `saveLayout()`)
+    /// when it is told, or when it leaves, loses nothing a report would have
+    /// carried. The report is a nudge to save, not the only way to learn.
     ///
     /// Never called by `init`, `restoreLayout`, `rebuildLayout`, `addPanel`,
-    /// `removePanel` or `setTitle`, nor by the layout passes they cause: a
-    /// divider report that leaves every proportion within 0.001 of the
-    /// model's is no change. Called synchronously on the main thread, in the
+    /// `removePanel` or `setTitle`, nor by the layout passes they cause. For
+    /// the divider that means: a divider read within 0.001 of the model's is
+    /// no change, and a divider movement that lands within two turns of the
+    /// run loop after one of those calls is taken as the call's own layout
+    /// pass: `rootPanel` takes the new proportions, `onLayoutChange` is not
+    /// called. A person's divider drag inside that window is therefore
+    /// current in `rootPanel` but unreported. A pass that lands later (a
+    /// hidden container shown, a resized window) is not recognised as the
+    /// call's; it moves the model and reports only if it moves a divider
+    /// by more than 0.001 (nothing clamps a plain resize: NSSplitView keeps
+    /// the proportions). Called synchronously on the main thread, in the
     /// middle of the gesture's handling: do not rebuild or restore this
     /// container from inside it.
     ///
@@ -355,9 +369,9 @@ open class DockContainerViewController: NSViewController {
     /// Rename a panel's tab in place: a title the app learns after the tab
     /// exists. The container's model and the tab follow (as
     /// `DockWindow.setTitle` does for a window). False: no such panel here.
-    @discardableResult
     ///
     /// The app's own change: `onLayoutChange` is not called for it.
+    @discardableResult
     open func setTitle(_ title: String, forPanel panelId: UUID) -> Bool {
         performingOwnChange { setTitleBody(title, forPanel: panelId) }
     }

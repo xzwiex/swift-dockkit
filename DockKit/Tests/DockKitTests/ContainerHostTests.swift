@@ -194,6 +194,29 @@ import AppKit
         XCTAssertEqual(container.rootPanel.allContentIds(), [b.panelId])
     }
 
+    func testAHiddenContainerResizedThenShownKeepsItsSavedProportions() throws {
+        let a = makePanel("A"), b = makePanel("B")
+        window.setContentSize(NSSize(width: 800, height: 600))
+        host(split([group([a]), group([b])], proportions: [0.3, 0.7]))
+        spin()
+        let before = try XCTUnwrap(container.rootPanel.group?.proportions)
+        XCTAssertEqual(before[0], 0.3, accuracy: 0.01, "built at 0.3")
+
+        // Hidden: no layout pass runs. Resized, then restored through the app's own calls.
+        container.view.isHidden = true
+        window.setContentSize(NSSize(width: 1200, height: 600))
+        container.restoreLayout(DockLayout(panels: [split([group([a]), group([b])], proportions: [0.3, 0.7])]))
+        spin(0.3)
+        container.view.isHidden = false
+        spin(0.3)
+
+        let proportions = try XCTUnwrap(container.rootPanel.group?.proportions)
+        XCTAssertEqual(proportions.count, 2)
+        XCTAssertEqual(proportions[0], 0.3, accuracy: 0.01, "showing at a new size keeps the saved proportions")
+        XCTAssertEqual(proportions[1], 0.7, accuracy: 0.01)
+        XCTAssertEqual(reports, 0, "no divider moved the person's way: nothing to report")
+    }
+
     func testTheAppsOwnChangesAreNotReported() throws {
         let a = makePanel("A"), b = makePanel("B"), c = makePanel("C"), d = makePanel("D"), e = makePanel("E")
         host(split([group([a]), group([b])]))
