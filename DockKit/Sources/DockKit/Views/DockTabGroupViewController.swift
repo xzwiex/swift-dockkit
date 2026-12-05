@@ -353,7 +353,8 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
     private var dropOverlay: DockDropOverlayView?
 
     /// Whether drop overlay is visible
-    private var isShowingDropOverlay = false
+    /// Whether this group's drop overlay is shown (read by tests).
+    private(set) var isShowingDropOverlay = false
 
     /// KVO observation for first responder changes
     private var firstResponderObservation: NSKeyValueObservation?

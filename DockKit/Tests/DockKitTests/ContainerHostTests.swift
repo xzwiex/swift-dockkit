@@ -246,4 +246,34 @@ import AppKit
         spin()
         XCTAssertEqual(reports, 0, "rebuildLayout")
     }
+
+    // MARK: A panel alone in its group
+
+    func testADragFromAOnePanelGroupShowsNoOverlayOnThatGroup() throws {
+        let a = makePanel("A"), b = makePanel("B"), c = makePanel("C")
+        let groupA = group([a]), groupB = group([b, c])
+        host(split([groupA, groupB]))
+        let info = DockTabDragInfo(tabId: a.panelId, sourceGroupId: groupA.id, title: "A", iconName: nil)
+        NotificationCenter.default.post(name: .dockDragBegan, object: nil, userInfo: ["dragInfo": info])
+        let source = try XCTUnwrap(container.findTabGroupController(withId: groupA.id))
+        let other = try XCTUnwrap(container.findTabGroupController(withId: groupB.id))
+        XCTAssertFalse(source.isShowingDropOverlay, "no overlay on the group holding only the dragged panel")
+        XCTAssertTrue(other.isShowingDropOverlay)
+        NotificationCenter.default.post(name: .dockDragEnded, object: nil)
+        XCTAssertFalse(other.isShowingDropOverlay)
+    }
+
+    func testASplitOfAOnePanelGroupWithItselfChangesAndReportsNothing() throws {
+        let a = makePanel("A"), b = makePanel("B")
+        let groupA = group([a]), groupB = group([b])
+        host(split([groupA, groupB]))
+        let before = container.rootPanel
+        let own = try XCTUnwrap(container.findTabGroupController(withId: groupA.id))
+        container.tabGroup(own, wantsToSplit: .right, withPanelId: a.panelId)
+        spin()
+        XCTAssertEqual(container.rootPanel, before, "rootPanel is unchanged")
+        XCTAssertEqual(container.rootPanel.allContentIds().sorted { $0.uuidString < $1.uuidString },
+                       [a.panelId, b.panelId].sorted { $0.uuidString < $1.uuidString })
+        XCTAssertEqual(reports, 0)
+    }
 }

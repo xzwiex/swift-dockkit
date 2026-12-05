@@ -53,6 +53,12 @@ open class DockContainerViewController: NSViewController {
     /// middle of the gesture's handling: do not rebuild or restore this
     /// container from inside it.
     ///
+    /// The proportion apply of a build or a restore runs on the next
+    /// main-queue turn, so it can land after the settle window above. A clamp
+    /// produced by the app's own rebuild or restore (a pane held at its
+    /// minimum size) can then be reported as a change. That is harmless: it
+    /// only causes an extra save.
+    ///
     /// A close proposal answered by a subclass without calling `super` is
     /// the subclass's own change: it reports nothing (the model still
     /// follows).
@@ -568,7 +574,7 @@ open class DockContainerViewController: NSViewController {
 
     @objc private func handleDragBegan(_ notification: Notification) {
         isDragging = true
-        showDropOverlays(true)
+        showDropOverlays(true, dragging: notification.userInfo?["dragInfo"] as? DockTabDragInfo)
     }
 
     @objc private func handleDragEnded(_ notification: Notification) {
@@ -576,18 +582,24 @@ open class DockContainerViewController: NSViewController {
         showDropOverlays(false)
     }
 
-    private func showDropOverlays(_ show: Bool) {
-        showDropOverlaysRecursively(in: rootViewController, show: show)
+    /// `dragging`: the drag that began. A group that holds only the dragged
+    /// panel gets no overlay (as in the group's own handler): a drop on its
+    /// edges would split it with itself.
+    private func showDropOverlays(_ show: Bool, dragging: DockTabDragInfo? = nil) {
+        showDropOverlaysRecursively(in: rootViewController, show: show, dragging: dragging)
     }
 
-    private func showDropOverlaysRecursively(in controller: NSViewController?, show: Bool) {
+    private func showDropOverlaysRecursively(in controller: NSViewController?, show: Bool, dragging: DockTabDragInfo?) {
         if let tabGroup = controller as? DockTabGroupViewController {
-            tabGroup.showDropOverlay(show)
+            let isOnlyPanelsGroup = show && dragging.map {
+                $0.sourceGroupId == tabGroup.panel.id && tabGroup.childPanels.count == 1
+            } == true
+            tabGroup.showDropOverlay(show && !isOnlyPanelsGroup)
         }
 
         if let splitVC = controller as? DockSplitViewController {
             for item in splitVC.splitViewItems {
-                showDropOverlaysRecursively(in: item.viewController, show: show)
+                showDropOverlaysRecursively(in: item.viewController, show: show, dragging: dragging)
             }
         }
     }
@@ -844,6 +856,14 @@ extension DockContainerViewController: DockTabGroupViewControllerDelegate {
         // Look up the dockable panel from registry
         guard let panel = lookUpPanel(panelId) else {
             DockLog.debug(.manager, "Warning: Could not find panel for child \(panelId)")
+            return
+        }
+
+        // A panel alone in its group split with that same group would empty the
+        // group, and the panel would drop out of the tree: no change.
+        if let own = rootPanel.findGroup(containingPanelId: panelId),
+           own.groupId == tabGroup.panel.id,
+           rootPanel.findGroupPanel(own.groupId)?.group?.children.count == 1 {
             return
         }
 
