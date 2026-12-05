@@ -308,6 +308,49 @@ final class Counter: @unchecked Sendable { var count = 0 }
         XCTAssertEqual(tabBar.titleBarText, "Beta")
     }
 
+    // MARK: Joins by a drop on a bar
+
+    private func dropInfo(of panel: BarPanel, from group: Panel) -> DockTabDragInfo {
+        DockTabDragInfo(tabId: panel.panelId, sourceGroupId: group.id, title: panel.panelTitle, iconName: nil)
+    }
+
+    func testARefusedCentreAlsoRefusesADropOnTheBar() throws {
+        let a = makePanel("A"), b = makePanel("B")
+        let groupA = group([a]), groupB = group([b])
+        container = RefusingCentreContainer(rootPanel: split([groupA, groupB]))
+        container.panelProvider = { [unowned self] id in panels[id] }
+        container.singlePanelTitleBars = true
+        window.contentViewController = container
+        window.setContentSize(NSSize(width: 900, height: 600))
+        spin()
+        container.onLayoutChange = { [unowned self] _ in reports += 1 }
+        let before = container.rootPanel
+        let target = try bar(of: groupB)
+        let info = dropInfo(of: a, from: groupA)
+        XCTAssertEqual(target.dragUpdated(with: info, at: NSPoint(x: 10, y: 10)), [], "no drop operation")
+        XCTAssertTrue(target.dropIndicatorIsHidden, "no indicator")
+        XCTAssertFalse(target.performDrop(of: info))
+        spin()
+        XCTAssertEqual(reports, 0)
+        XCTAssertEqual(container.rootPanel.allContentIds(), before.allContentIds())
+        XCTAssertEqual(container.rootPanel.findGroup(containingPanelId: a.panelId)?.groupId, groupA.id)
+        XCTAssertEqual(container.rootPanel.findGroup(containingPanelId: b.panelId)?.groupId, groupB.id)
+        XCTAssertEqual(container.rootPanel.findGroupPanel(groupA.id)?.group?.children.count, 1)
+        XCTAssertEqual(container.rootPanel.findGroupPanel(groupB.id)?.group?.children.count, 1)
+    }
+
+    func testAnAcceptedCentreLetsADropOnTheBarJoin() throws {
+        let a = makePanel("A"), b = makePanel("B")
+        let groupA = group([a]), groupB = group([b])
+        host(split([groupA, groupB]), titleBars: true)
+        let target = try bar(of: groupB)
+        let info = dropInfo(of: a, from: groupA)
+        XCTAssertEqual(target.dragUpdated(with: info, at: NSPoint(x: 10, y: 10)), .move)
+        XCTAssertTrue(target.performDrop(of: info))
+        spin()
+        XCTAssertEqual(container.rootPanel.findGroup(containingPanelId: a.panelId)?.groupId, groupB.id, "A joined B's group")
+    }
+
     // MARK: Protocol dispatch
 
     func testDockKitCallsAConformersOwnTitleBarMembers() {
@@ -321,5 +364,12 @@ final class Counter: @unchecked Sendable { var count = 0 }
         let panel: any DockablePanel = PlainPanel()
         XCTAssertNil(panel.panelTitleBarAccessory)
         XCTAssertTrue(panel.panelShowsTitleBar)
+    }
+}
+
+/// A container whose centre zones (and so bar drops) take nothing.
+final class RefusingCentreContainer: DockContainerViewController {
+    override func tabGroup(_ tabGroup: DockTabGroupViewController, canAcceptPanel panelId: UUID, at zone: DockDropZone) -> Bool {
+        zone != .center
     }
 }

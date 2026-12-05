@@ -1287,6 +1287,10 @@ extension DockTabGroupViewController: DockTabBarViewDelegate {
         delegate?.tabGroup(self, didDetachPanel: child.id, at: screenPoint)
     }
 
+    public func tabBar(_ tabBar: DockTabBarView, canAcceptDroppedTab tabInfo: DockTabDragInfo) -> Bool {
+        delegate?.tabGroup(self, canAcceptPanel: tabInfo.tabId, at: .center) ?? true
+    }
+
     public func tabBar(_ tabBar: DockTabBarView, didReceiveDroppedTab tabInfo: DockTabDragInfo, at index: Int) {
         delegate?.tabGroup(self, didReceiveTab: tabInfo, at: index)
     }

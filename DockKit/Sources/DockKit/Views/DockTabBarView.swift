@@ -12,6 +12,9 @@ public extension NSPasteboard.PasteboardType {
     func tabBar(_ tabBar: DockTabBarView, didReorderTabFrom fromIndex: Int, to toIndex: Int)
     func tabBar(_ tabBar: DockTabBarView, didInitiateTearOff tabIndex: Int, at screenPoint: NSPoint)
     func tabBar(_ tabBar: DockTabBarView, didReceiveDroppedTab tabInfo: DockTabDragInfo, at index: Int)
+    /// Whether the bar may take a tab dragged from another group: a drop on a
+    /// bar is a join, the question a drop overlay's centre zone asks. Default: true.
+    func tabBar(_ tabBar: DockTabBarView, canAcceptDroppedTab tabInfo: DockTabDragInfo) -> Bool
     /// User clicked a "+" button. `actionId` is the id of the tapped `PanelAddAction`,
     /// or nil for the default single-button case (no addActions configured).
     func tabBar(_ tabBar: DockTabBarView, didRequestNewTabWith actionId: String?)
@@ -19,6 +22,7 @@ public extension NSPasteboard.PasteboardType {
 
 /// Optional delegate methods
 public extension DockTabBarViewDelegate {
+    func tabBar(_ tabBar: DockTabBarView, canAcceptDroppedTab tabInfo: DockTabDragInfo) -> Bool { true }
     func tabBar(_ tabBar: DockTabBarView, didRequestNewTabWith actionId: String?) {}
 }
 
@@ -868,17 +872,33 @@ public class DockTabBarView: NSView, NSDraggingSource {
     }
 
     public override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        guard sender.draggingPasteboard.types?.contains(.dockTab) == true else {
+        guard sender.draggingPasteboard.types?.contains(.dockTab) == true,
+              let data = sender.draggingPasteboard.data(forType: .dockTab),
+              let dragInfo = try? JSONDecoder().decode(DockTabDragInfo.self, from: data) else {
             hideDropIndicator()
             return []
         }
+        return dragUpdated(with: dragInfo, at: convert(sender.draggingLocation, from: nil))
+    }
 
-        let location = convert(sender.draggingLocation, from: nil)
+    /// A dragged tab is over the bar at `location` (bar coordinates). A tab
+    /// from another group is a join: the delegate is asked first, and a
+    /// refusal shows no indicator and takes no drop. A reorder in this bar
+    /// is never asked.
+    func dragUpdated(with dragInfo: DockTabDragInfo, at location: NSPoint) -> NSDragOperation {
+        guard acceptsDrop(of: dragInfo) else {
+            hideDropIndicator()
+            dropInsertionIndex = nil
+            return []
+        }
         let insertionIndex = calculateInsertionIndex(at: location)
         showDropIndicator(at: insertionIndex)
         dropInsertionIndex = insertionIndex
-
         return .move
+    }
+
+    private func acceptsDrop(of dragInfo: DockTabDragInfo) -> Bool {
+        dragInfo.sourceGroupId == groupId || (delegate?.tabBar(self, canAcceptDroppedTab: dragInfo) ?? true)
     }
 
     public override func draggingExited(_ sender: NSDraggingInfo?) {
@@ -887,11 +907,20 @@ public class DockTabBarView: NSView, NSDraggingSource {
     }
 
     public override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        hideDropIndicator()
-
         guard let data = sender.draggingPasteboard.data(forType: .dockTab),
-              let dragInfo = try? JSONDecoder().decode(DockTabDragInfo.self, from: data),
-              let insertionIndex = dropInsertionIndex else {
+              let dragInfo = try? JSONDecoder().decode(DockTabDragInfo.self, from: data) else {
+            hideDropIndicator()
+            return false
+        }
+        return performDrop(of: dragInfo)
+    }
+
+    /// The tab is dropped on the bar. False, with nothing changed, when the
+    /// delegate refuses a join or no insertion point was shown.
+    func performDrop(of dragInfo: DockTabDragInfo) -> Bool {
+        hideDropIndicator()
+        guard acceptsDrop(of: dragInfo), let insertionIndex = dropInsertionIndex else {
+            dropInsertionIndex = nil
             return false
         }
 
@@ -955,6 +984,8 @@ public class DockTabBarView: NSView, NSDraggingSource {
         indicator.frame = NSRect(x: xPosition, y: 4, width: 2, height: bounds.height - 8)
         indicator.isHidden = false
     }
+
+    var dropIndicatorIsHidden: Bool { dropIndicatorView?.isHidden ?? true }
 
     private func hideDropIndicator() {
         dropIndicatorView?.isHidden = true
