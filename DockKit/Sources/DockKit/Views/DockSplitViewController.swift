@@ -124,6 +124,15 @@ public class DockSplitViewController: NSSplitViewController, DockStageReconcilab
     /// once it has one. While set, the model is not overwritten from the views.
     private var pendingProportions: [CGFloat]?
 
+    /// How firmly an item keeps its thickness against the split's resizing: the weakest there is.
+    /// A split inside a split item holds its own items' thickness at their holding priority, as
+    /// constraints on the nested view. At the default low priority (250) the two levels are equals:
+    /// the outer split's `setPosition` cannot resize an item whose content is a split with pinned
+    /// items, so a divider next to it stops at the nested split's minimum width and a neighbour
+    /// gets the room (a middle column holding a pair of panes came out 286 wide instead of 833).
+    /// At 1 the outer positions win.
+    private static let itemHoldingPriority = NSLayoutConstraint.Priority(1)
+
     /// Whether proportions are waiting for the split to get a usable size.
     public var hasPendingProportions: Bool { pendingProportions != nil }
 
@@ -225,7 +234,7 @@ public class DockSplitViewController: NSSplitViewController, DockStageReconcilab
             let childVC = createViewController(for: childPanel)
             let item = NSSplitViewItem(viewController: childVC)
             item.canCollapse = false
-            item.holdingPriority = .defaultLow
+            item.holdingPriority = Self.itemHoldingPriority
             item.minimumThickness = 100
             if index < group.proportions.count {
                 item.preferredThicknessFraction = group.proportions[index]
@@ -313,7 +322,7 @@ public class DockSplitViewController: NSSplitViewController, DockStageReconcilab
         let childVC = createViewController(for: childPanel)
         let item = NSSplitViewItem(viewController: childVC)
         item.canCollapse = false
-        item.holdingPriority = .defaultLow
+        item.holdingPriority = Self.itemHoldingPriority
         item.minimumThickness = 100
         item.preferredThicknessFraction = 1.0 / CGFloat(count)
 
@@ -399,7 +408,7 @@ public class DockSplitViewController: NSSplitViewController, DockStageReconcilab
 
         let item = NSSplitViewItem(viewController: newVC)
         item.canCollapse = false
-        item.holdingPriority = .defaultLow
+        item.holdingPriority = Self.itemHoldingPriority
         item.minimumThickness = 100
         if index < group.proportions.count {
             item.preferredThicknessFraction = group.proportions[index]

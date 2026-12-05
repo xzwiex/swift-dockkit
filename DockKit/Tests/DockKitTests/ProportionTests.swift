@@ -157,4 +157,28 @@ import AppKit
         assertFractions(manager.getLayout().panels[0].group!.proportions, [0.5, 0.5], "model")
         assertFractions(viewFractions(rootSplit(window(containing: p[0])!)), [0.5, 0.5], "views")
     }
+
+    /// A rebuilt tree whose middle pane holds a split inside a split: the outer dividers still land
+    /// on the model's proportions. At the default low holding priority the nested split's own
+    /// items held their thickness as an equal and the outer `setPosition` lost: the middle column
+    /// stayed at the nested pair's width and the first pane took the room.
+    func testRebuiltLayoutWithANestedSplitInTheMiddleKeepsItsOuterProportions() {
+        let p = makePanels("A", "B", "C", "D", "E")
+        let before = topLevel(
+            split(.horizontal, [tabs(p[0]), split(.vertical, [tabs(p[1]), tabs(p[2])], [0.6, 0.4]), tabs(p[3])],
+                  [0.2, 0.6, 0.2]),
+            size: NSSize(width: 1400, height: 700))
+        manager.updateLayout(DockLayout(panels: [before]))
+        spin(0.3)
+        let pair = split(.horizontal, [tabs(p[2]), tabs(p[4])], [0.5, 0.5])
+        let after = topLevel(
+            split(.horizontal, [tabs(p[0]), split(.vertical, [tabs(p[1]), pair], [0.6, 0.4]), tabs(p[3])],
+                  [0.2, 0.6, 0.2]),
+            size: NSSize(width: 1400, height: 700))
+        manager.updateLayout(DockLayout(panels: [after]))
+        spin(0.4)
+        let outer = rootSplit(window(containing: p[0])!)
+        assertFractions(viewFractions(outer), [0.2, 0.6, 0.2], accuracy: 0.02, "outer views")
+        assertFractions(manager.getLayout().panels[0].group!.proportions, [0.2, 0.6, 0.2], accuracy: 0.02, "outer model")
+    }
 }
