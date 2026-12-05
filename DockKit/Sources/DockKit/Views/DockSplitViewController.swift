@@ -111,6 +111,8 @@ public class DockSplitViewController: NSSplitViewController, DockStageReconcilab
     /// including those it makes later (an insert, a replaced child).
     public var tabRenderer: DockTabRenderer?
     public var showsAddButton = true
+    public var allowsTearOff = true
+    public var singlePanelTitleBars = false
     public var swipesBetweenTabs = true
     public var animatesTabSwitch = true
 
@@ -250,6 +252,8 @@ public class DockSplitViewController: NSSplitViewController, DockStageReconcilab
                 splitVC.swipeGestureDelegate = swipeGestureDelegate
                 splitVC.tabRenderer = tabRenderer
                 splitVC.showsAddButton = showsAddButton
+                splitVC.allowsTearOff = allowsTearOff
+                splitVC.singlePanelTitleBars = singlePanelTitleBars
                 splitVC.swipesBetweenTabs = swipesBetweenTabs
                 splitVC.animatesTabSwitch = animatesTabSwitch
                 return splitVC
@@ -261,6 +265,8 @@ public class DockSplitViewController: NSSplitViewController, DockStageReconcilab
                 tabGroupVC.swipeGestureDelegate = swipeGestureDelegate
                 tabGroupVC.tabRenderer = tabRenderer
                 tabGroupVC.showsAddButton = showsAddButton
+                tabGroupVC.allowsTearOff = allowsTearOff
+                tabGroupVC.singlePanelTitleBars = singlePanelTitleBars
                 tabGroupVC.swipesBetweenTabs = swipesBetweenTabs
                 tabGroupVC.animatesTabSwitch = animatesTabSwitch
                 return tabGroupVC

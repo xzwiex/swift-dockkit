@@ -62,6 +62,17 @@ import AppKit
     /// while this is `false`. Default implementation does nothing.
     func panelVisibilityDidChange(_ isVisible: Bool)
 
+    /// A view the panel shows at the trailing edge of its title bar (its own
+    /// controls), when its group draws one (`DockContainerViewController.singlePanelTitleBars`).
+    /// DockKit reads it when it builds the bar and may keep it, so return the
+    /// same view every time; DockKit places it at its fitting width and
+    /// delivers clicks inside it to it. Default: nil.
+    var panelTitleBarAccessory: NSView? { get }
+
+    /// Whether the panel's group draws a title bar over it when title bars are
+    /// on. `false`: no bar at all and the content fills the group. Default: true.
+    var panelShowsTitleBar: Bool { get }
+
     /// Update the panel's display title
     /// Implementations should update their internal title state.
     /// The docking system will re-read panelTitle after calling this.
@@ -79,6 +90,8 @@ public extension DockablePanel {
     func panelDidResignActive() {}
     func panelVisibilityDidChange(_ isVisible: Bool) {}
     func updateTitle(_ newTitle: String) {}
+    var panelTitleBarAccessory: NSView? { nil }
+    var panelShowsTitleBar: Bool { true }
 }
 
 /// Positions where a panel can be docked

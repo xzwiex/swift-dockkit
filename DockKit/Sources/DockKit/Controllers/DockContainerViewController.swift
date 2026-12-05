@@ -90,6 +90,29 @@ open class DockContainerViewController: NSViewController {
         didSet { if isViewLoaded { rebuildLayout() } }
     }
 
+    /// Whether a tab can be torn off into a floating window. Off, a drag past
+    /// the tear-off threshold and released outside every window changes
+    /// nothing: no window, no change to `rootPanel`, no `onLayoutChange`.
+    /// Drags onto the drop zones of this container's groups still work.
+    ///
+    /// Reaches every tab bar of the container: its root group, those of a
+    /// split root, and groups made later (a rebuild after a drop).
+    public var allowsTearOff = true {
+        didSet { if isViewLoaded { rebuildLayout() } }
+    }
+
+    /// A group holding exactly one panel draws one title-bar row instead of
+    /// its tab strip: the panel's title at the leading edge, its
+    /// `panelTitleBarAccessory` at the trailing edge, no close button, no "+".
+    /// The bar is the drag handle: dragging it starts the same panel drag a
+    /// tab starts. A group of two or more panels keeps its tab strip. A panel
+    /// whose `panelShowsTitleBar` is false gets no bar.
+    ///
+    /// Reaches every group of the container, including those made later.
+    public var singlePanelTitleBars = false {
+        didSet { if isViewLoaded { rebuildLayout() } }
+    }
+
     /// A horizontal two-finger swipe over a tab group goes to the tab beside
     /// it. Off for a host whose content takes such swipes itself (a web
     /// view's back and forward): they then reach the content under the
@@ -249,6 +272,8 @@ open class DockContainerViewController: NSViewController {
             tabGroupVC.delegate = self
             tabGroupVC.tabRenderer = tabRenderer
             tabGroupVC.showsAddButton = showsAddButton
+            tabGroupVC.allowsTearOff = allowsTearOff
+            tabGroupVC.singlePanelTitleBars = singlePanelTitleBars
             tabGroupVC.swipesBetweenTabs = swipesBetweenTabs
             tabGroupVC.animatesTabSwitch = animatesTabSwitch
             return tabGroupVC
@@ -264,6 +289,8 @@ open class DockContainerViewController: NSViewController {
                 }
                 splitVC.tabRenderer = tabRenderer
                 splitVC.showsAddButton = showsAddButton
+                splitVC.allowsTearOff = allowsTearOff
+                splitVC.singlePanelTitleBars = singlePanelTitleBars
                 splitVC.swipesBetweenTabs = swipesBetweenTabs
                 splitVC.animatesTabSwitch = animatesTabSwitch
                 return splitVC
@@ -274,6 +301,8 @@ open class DockContainerViewController: NSViewController {
                 tabGroupVC.delegate = self
                 tabGroupVC.tabRenderer = tabRenderer
                 tabGroupVC.showsAddButton = showsAddButton
+                tabGroupVC.allowsTearOff = allowsTearOff
+                tabGroupVC.singlePanelTitleBars = singlePanelTitleBars
                 tabGroupVC.swipesBetweenTabs = swipesBetweenTabs
                 tabGroupVC.animatesTabSwitch = animatesTabSwitch
                 return tabGroupVC

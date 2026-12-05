@@ -251,7 +251,10 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
     /// The tab bar's place in this controller's view: over the content.
     /// Deactivated while the bar is hosted elsewhere (`tabBarHost`).
     private var tabBarInContentConstraints: [NSLayoutConstraint] = []
-    /// The content at the view's top while the bar is hosted elsewhere.
+    /// The content's top at the bar's bottom; off while the bar is hosted
+    /// elsewhere or hidden (a title-bar panel that shows none).
+    private var clipBelowBarConstraint: NSLayoutConstraint!
+    /// The content at the view's top while the bar is hosted elsewhere or hidden.
     private var contentToTopConstraint: NSLayoutConstraint!
     /// The bar's constraints in its host, while it has one.
     private var tabBarInHostConstraints: [NSLayoutConstraint] = []
@@ -269,6 +272,22 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
     /// (or none) turns them off.
     public var showsAddButton: Bool = true {
         didSet { tabBar?.showAddButton = showsAddButton }
+    }
+
+    /// A drag of a tab (or title bar) released outside every window may tear
+    /// the panel off into a floating window. Off, such a drag changes nothing.
+    public var allowsTearOff: Bool = true {
+        didSet { tabBar?.allowsTearOff = allowsTearOff }
+    }
+
+    /// While the group holds exactly one panel, one title-bar row replaces the
+    /// tab strip (see `DockContainerViewController.singlePanelTitleBars`).
+    public var singlePanelTitleBars: Bool = false {
+        didSet {
+            guard tabBar != nil else { return }
+            tabBar.showsTitleBar = singlePanelTitleBars
+            updateTabBar()
+        }
     }
 
     /// A horizontal two-finger swipe over the group goes to the tab beside
@@ -475,6 +494,19 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
             view.addSubview(tabBar, positioned: .below, relativeTo: dropOverlay)
             NSLayoutConstraint.activate(tabBarInContentConstraints)
         }
+        applyBarPresence()
+    }
+
+    /// Hides the bar and lets the content fill the group when the bar has
+    /// nothing to show (a title-bar panel with `panelShowsTitleBar` false);
+    /// shows it and puts the content below it otherwise.
+    private func applyBarPresence() {
+        let hidden = tabBar.hidesBar
+        tabBar.isHidden = hidden
+        if tabBarHost == nil {
+            clipBelowBarConstraint.isActive = !hidden
+            contentToTopConstraint.isActive = hidden
+        }
     }
 
     /// Where the bar is now: the host, or this controller's view.
@@ -557,13 +589,16 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
         tabBarHeightConstraint = tabBar.heightAnchor.constraint(equalToConstant: heightForGroupStyle(groupStyle))
         tabBar.tabRenderer = tabRenderer
         tabBar.showAddButton = showsAddButton
+        tabBar.allowsTearOff = allowsTearOff
+        tabBar.showsTitleBar = singlePanelTitleBars
+        clipBelowBarConstraint = clipView.topAnchor.constraint(equalTo: tabBar.bottomAnchor)
 
         tabBarInContentConstraints = [
             tabBar.topAnchor.constraint(equalTo: view.topAnchor),
             tabBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             tabBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             tabBarHeightConstraint,
-            clipView.topAnchor.constraint(equalTo: tabBar.bottomAnchor),
+            clipBelowBarConstraint,
         ]
         contentToTopConstraint = clipView.topAnchor.constraint(equalTo: view.topAnchor)
         NSLayoutConstraint.activate(tabBarInContentConstraints)
@@ -1175,6 +1210,7 @@ public class DockTabGroupViewController: NSViewController, DockStageReconcilable
         let style = groupStyle
         let addActions = panel.group?.addActions ?? []
         tabBar.setTabs(tabPanels, selectedIndex: currentActiveIndex, groupStyle: style, addActions: addActions)
+        applyBarPresence()
 
         let newHeight = heightForGroupStyle(style)
         if tabBarHeightConstraint.constant != newHeight {

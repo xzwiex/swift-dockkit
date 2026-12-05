@@ -100,7 +100,64 @@ public class DockTabBarView: NSView, NSDraggingSource {
 
     // Configuration
     public var showAddButton: Bool = true {
-        didSet { addButtonStack?.isHidden = !showAddButton }
+        didSet { syncChrome() }
+    }
+
+    /// Whether a drag of a tab (or the title bar) released outside every
+    /// window may tear its panel off. Off, the bar never enters its
+    /// drag-out state and a drop that nothing accepts changes nothing; drags
+    /// onto other groups' drop zones are unaffected.
+    public var allowsTearOff: Bool = true
+
+    /// While the bar holds exactly one panel (and is not in thumbnail style),
+    /// it draws one title row (`DockTitleBarView`) in place of the tab strip
+    /// and "+" buttons.
+    public var showsTitleBar: Bool = false {
+        didSet { if showsTitleBar != oldValue { refreshTitleBar() } }
+    }
+
+    /// The title row is what the bar shows now.
+    var isShowingTitleBar: Bool {
+        showsTitleBar && panels.count == 1 && groupStyle != .thumbnails
+    }
+
+    /// The bar is on but its one panel (`panelShowsTitleBar` false) wants no
+    /// bar at all; the group hides it.
+    var hidesBar: Bool {
+        guard isShowingTitleBar, let panel = panelProvider?(panels[0].id) else { return false }
+        return !panel.panelShowsTitleBar
+    }
+
+    private var titleBar: DockTitleBarView!
+
+    /// Off, a drag start records its state and posts `.dockDragBegan` but opens
+    /// no AppKit dragging session: a test can't end one, and a live one holds
+    /// the run loop. Always on outside tests.
+    var beginsDraggingSessions = true
+
+    /// The title row's text; nil when it is not shown.
+    var titleBarText: String? { isShowingTitleBar ? titleBar.title : nil }
+
+    /// The title row's accessory view, while the row is shown.
+    var titleBarAccessory: NSView? { isShowingTitleBar ? titleBar.accessory : nil }
+
+    /// The title row itself, whether or not it is shown (tests drive it).
+    var titleBarView: DockTitleBarView { titleBar }
+
+    private func syncChrome() {
+        let title = isShowingTitleBar
+        stackView?.isHidden = title
+        addButtonStack?.isHidden = title || !showAddButton
+    }
+
+    private func refreshTitleBar() {
+        syncChrome()
+        guard titleBar != nil else { return }
+        titleBar.isHidden = !isShowingTitleBar
+        guard isShowingTitleBar else { return }
+        let panel = panelProvider?(panels[0].id)
+        titleBar.title = panels[0].title ?? panel?.panelTitle ?? ""
+        titleBar.setAccessory(panel?.panelTitleBarAccessory)
     }
 
     /// This bar's renderer, over the process-wide `DockKit.customTabRenderer`:
@@ -146,6 +203,15 @@ public class DockTabBarView: NSView, NSDraggingSource {
         stackView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stackView)
 
+        titleBar = DockTitleBarView()
+        titleBar.translatesAutoresizingMaskIntoConstraints = false
+        titleBar.isHidden = true
+        titleBar.onDragBegan = { [weak self] event in
+            guard let self, !self.panels.isEmpty else { return }
+            self.handleDragBegan(at: 0, event: event)
+        }
+        addSubview(titleBar)
+
         // Container for one or more "+" buttons
         addButtonStack = NSStackView()
         addButtonStack.orientation = .horizontal
@@ -155,6 +221,11 @@ public class DockTabBarView: NSView, NSDraggingSource {
         addSubview(addButtonStack)
 
         NSLayoutConstraint.activate([
+            titleBar.leadingAnchor.constraint(equalTo: leadingAnchor),
+            titleBar.trailingAnchor.constraint(equalTo: trailingAnchor),
+            titleBar.topAnchor.constraint(equalTo: topAnchor),
+            titleBar.bottomAnchor.constraint(equalTo: bottomAnchor),
+
             // Stack view takes left side
             stackView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
             stackView.topAnchor.constraint(equalTo: topAnchor),
@@ -218,6 +289,7 @@ public class DockTabBarView: NSView, NSDraggingSource {
         if newStyle != self.groupStyle {
             self.groupStyle = newStyle
             // groupStyle's didSet rebuilt everything (including add buttons).
+            refreshTitleBar()
             return
         }
 
@@ -228,6 +300,7 @@ public class DockTabBarView: NSView, NSDraggingSource {
         if actionsChanged {
             rebuildAddButtons(actions: addActions, renderer: activeRenderer)
         }
+        refreshTitleBar()
     }
 
     /// Incremental update path: reuse existing views by panel ID, only add/remove
@@ -282,6 +355,7 @@ public class DockTabBarView: NSView, NSDraggingSource {
         if let title = title {
             panels[index].title = title
         }
+        if isShowingTitleBar { refreshTitleBar() }
         // A custom renderer's tabs are its own views: it is the one to show the change.
         if let renderer = activeRenderer, groupStyle != .thumbnails {
             if let view = customTabViews[safe: index] {
@@ -614,7 +688,7 @@ public class DockTabBarView: NSView, NSDraggingSource {
             addButtonViews.append(view)
         }
 
-        addButtonStack.isHidden = !showAddButton
+        syncChrome()
     }
 
     private func makeBuiltInAddButton(for action: PanelAddAction?) -> NSView {
@@ -672,6 +746,7 @@ public class DockTabBarView: NSView, NSDraggingSource {
         // Include the drag info so overlays can decide whether to show
         NotificationCenter.default.post(name: .dockDragBegan, object: nil, userInfo: ["dragInfo": dragInfo])
 
+        guard beginsDraggingSessions else { return }
         beginDraggingSession(with: [draggingItem], event: event, source: self)
     }
 
@@ -730,19 +805,37 @@ public class DockTabBarView: NSView, NSDraggingSource {
     }
 
     public func draggingSession(_ session: NSDraggingSession, movedTo screenPoint: NSPoint) {
-        guard let startY = dragStartScreenY else { return }
+        if dragMoved(to: screenPoint) {
+            // Disable snap-back animation once we're outside the threshold
+            session.animatesToStartingPositionsOnCancelOrFail = false
+        }
+    }
+
+    /// The pointer moved to `screenPoint` during this bar's drag. Returns true
+    /// when this move began the drag-out state (far enough from the start to
+    /// tear off); never with `allowsTearOff` off.
+    func dragMoved(to screenPoint: NSPoint) -> Bool {
+        guard allowsTearOff, let startY = dragStartScreenY else { return false }
 
         // Track if we've moved far enough to potentially tear off
         // We don't create a window here - just track the state for endDrag
         let verticalDistance = abs(screenPoint.y - startY)
         if verticalDistance > tearOffThreshold && !isDraggingOut {
             isDraggingOut = true
-            // Disable snap-back animation once we're outside the threshold
-            session.animatesToStartingPositionsOnCancelOrFail = false
+            return true
         }
+        return false
     }
 
+    /// Whether the drag in progress is past the tear-off threshold.
+    var isDragOut: Bool { isDraggingOut }
+
     public func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        dragEnded(at: screenPoint, operation: operation)
+    }
+
+    /// The drag ended at `screenPoint` with `operation` (none: nothing took the drop).
+    func dragEnded(at screenPoint: NSPoint, operation: NSDragOperation) {
         // Post notification that drag has ended so drop overlays can hide
         NotificationCenter.default.post(name: .dockDragEnded, object: nil)
 
@@ -823,6 +916,7 @@ public class DockTabBarView: NSView, NSDraggingSource {
 
     /// Get the currently active tab views based on group style
     private var activeTabViews: [NSView] {
+        if isShowingTitleBar { return [titleBar] }
         if activeRenderer != nil && (groupStyle == .tabs || groupStyle == .split || groupStyle == .stages) {
             return customTabViews
         }
